@@ -7,7 +7,6 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 
 interface InvoiceItem {
   id: string;
@@ -126,7 +125,6 @@ export default function InvoiceDetailPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">
-      <BackButton fallbackHref="/invoices" />
       <header className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-3">
@@ -187,10 +185,19 @@ export default function InvoiceDetailPage() {
                 <span className="text-right text-zinc-700">-{formatCurrency(invoice.discountAmount)}</span>
                 <span className="text-zinc-500">Taxable amount</span>
                 <span className="text-right text-zinc-700">{formatCurrency(invoice.taxableAmount)}</span>
-                <span className="text-zinc-500">CGST + SGST</span>
-                <span className="text-right text-zinc-700">
-                  {formatCurrency(Number(invoice.cgstAmount) + Number(invoice.sgstAmount))}
-                </span>
+                {Number(invoice.igstAmount) > 0 ? (
+                  <>
+                    <span className="text-zinc-500">IGST</span>
+                    <span className="text-right text-zinc-700">{formatCurrency(invoice.igstAmount)}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-zinc-500">CGST + SGST</span>
+                    <span className="text-right text-zinc-700">
+                      {formatCurrency(Number(invoice.cgstAmount) + Number(invoice.sgstAmount))}
+                    </span>
+                  </>
+                )}
                 <span className="font-semibold text-zinc-900">Total</span>
                 <span className="text-right font-semibold text-zinc-900">{formatCurrency(invoice.totalAmount)}</span>
               </div>

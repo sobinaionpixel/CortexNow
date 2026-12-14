@@ -29,7 +29,8 @@ export class MailService {
   async send(input: SendInput) {
     if (input.dedupeKey) {
       const existing = await this.prisma.emailLog.findUnique({ where: { dedupeKey: input.dedupeKey } });
-      if (existing) return existing;
+      // Only a delivered email blocks a repeat; a failed one may be tried again.
+      if (existing?.status === 'SENT') return existing;
     }
 
     const raw = await this.settings.getRaw();
@@ -64,6 +65,33 @@ export class MailService {
       }
     }
 
+    const outcome = {
+      toEmail: input.toEmail,
+      subject: input.subject,
+      status,
+      providerMessageId,
+      errorMessage: errorMessage?.slice(0, 1000) ?? null,
+      sentAt: status === 'SENT' ? new Date() : null,
+    };
+
+    if (input.dedupeKey) {
+      return this.prisma.emailLog.upsert({
+        where: { dedupeKey: input.dedupeKey },
+        update: { ...outcome, attempts: { increment: 1 } },
+        create: {
+          ...outcome,
+          type: input.type,
+          tenantId: input.tenantId ?? null,
+          billingAccountId: input.billingAccountId ?? null,
+          proformaId: input.proformaId ?? null,
+          invoiceId: input.invoiceId ?? null,
+          receiptId: input.receiptId ?? null,
+          attempts: 1,
+          dedupeKey: input.dedupeKey,
+        },
+      });
+    }
+
     return this.prisma.emailLog.create({
       data: {
         type: input.type,
@@ -72,14 +100,8 @@ export class MailService {
         proformaId: input.proformaId ?? null,
         invoiceId: input.invoiceId ?? null,
         receiptId: input.receiptId ?? null,
-        toEmail: input.toEmail,
-        subject: input.subject,
-        status,
-        providerMessageId,
-        errorMessage,
+        ...outcome,
         attempts: 1,
-        dedupeKey: input.dedupeKey ?? null,
-        sentAt: status === 'SENT' ? new Date() : null,
       },
     });
   }

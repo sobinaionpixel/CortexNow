@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Sidebar } from "./Sidebar";
+import { BackButton } from "@/components/ui/BackButton";
 import { clearSession, getStoredUser, getToken, type AuthUser } from "@/lib/api";
 
 export function AdminShell({ children }: { children: ReactNode }) {
@@ -35,7 +36,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-6 py-3 print:hidden">
-          <span className="text-sm text-zinc-500">Super Admin</span>
+          <div className="flex items-center gap-4">
+            <BackButton />
+            <span className="text-sm text-zinc-500">Super Admin</span>
+          </div>
           <div className="flex items-center gap-4">
             {user && <span className="text-sm text-zinc-700">{user.name}</span>}
             <button

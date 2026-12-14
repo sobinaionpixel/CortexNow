@@ -9,6 +9,9 @@ export interface AuthUser {
   role: string;
 }
 
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MINUTES = 15;
+
 @Injectable()
 export class CredentialsService {
   constructor(
@@ -21,10 +24,31 @@ export class CredentialsService {
     const found = await this.prisma.adminUser.findUnique({ where: { email } });
     // Checked even with no account, so an unknown email takes as long as a wrong password.
     const valid = await this.passwordHasher.verify(password, found?.passwordHash);
-    if (!valid || !found) return null;
-    if (!found.isActive) return null;
+    if (!found || !found.isActive) return null;
     if (found.lockedUntil && found.lockedUntil.getTime() > Date.now()) return null;
+    if (!valid) {
+      await this.recordFailure(found.id);
+      return null;
+    }
+    await this.prisma.adminUser.update({
+      where: { id: found.id },
+      data: { failedLoginCount: 0, lockedUntil: null, lastLoginAt: new Date() },
+    });
     return toAuthUser(found);
+  }
+
+  /** Counts a wrong password, and locks the account after too many in a row. */
+  private async recordFailure(id: string) {
+    const { failedLoginCount } = await this.prisma.adminUser.update({
+      where: { id },
+      data: { failedLoginCount: { increment: 1 } },
+    });
+    if (failedLoginCount >= MAX_FAILED_LOGINS) {
+      await this.prisma.adminUser.update({
+        where: { id },
+        data: { failedLoginCount: 0, lockedUntil: new Date(Date.now() + LOCK_MINUTES * 60_000) },
+      });
+    }
   }
 
   async findById(id: string): Promise<AuthUser | null> {

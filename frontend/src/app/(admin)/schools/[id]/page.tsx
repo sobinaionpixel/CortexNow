@@ -6,7 +6,6 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 import { SchoolForm, type SchoolFormData } from "@/components/schools/SchoolForm";
 
 interface PlanOption {
@@ -264,7 +263,6 @@ export default function SchoolDetailPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
-      <BackButton fallbackHref="/schools" />
       <header className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-3">

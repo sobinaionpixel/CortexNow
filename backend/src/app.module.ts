@@ -20,6 +20,15 @@ import { ReportsModule } from './reports/reports.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
+/** Stops the app at startup rather than signing tokens with a missing, short or example secret. */
+function jwtSecret(): string {
+  const secret = process.env.JWT_SECRET;
+  if (!secret || Buffer.byteLength(secret) < 32 || secret.startsWith('replace-this')) {
+    throw new Error('JWT_SECRET must be set to a random value of at least 32 bytes (openssl rand -base64 32).');
+  }
+  return secret;
+}
+
 @Module({
   imports: [
     // Loads backend/.env into process.env before anything else needs it.
@@ -36,7 +45,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     // no refresh-token store yet (clients sign in again once a token expires).
     AuthenticationModule.forRoot({
       accessToken: {
-        key: process.env.JWT_SECRET ?? 'dev-only-insecure-secret-change-me-before-deploying',
+        key: jwtSecret(),
         ttl: '30m',
       },
       refreshToken: false,

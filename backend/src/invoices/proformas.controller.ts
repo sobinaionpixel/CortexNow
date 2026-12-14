@@ -37,13 +37,17 @@ export class ProformasController {
   }
 
   @Post(':id/cancel')
-  cancel(@Param('id') id: string, @Body() body: { reason?: string }) {
-    return this.proformas.cancel(id, body?.reason ?? '');
+  cancel(@Param('id') id: string, @Body() body: { reason?: string }, @CurrentUser() user: AuthUser) {
+    return this.proformas.cancel(id, body?.reason, user.id);
   }
 
   @Post(':id/convert')
-  async convert(@Param('id') id: string, @CurrentUser() user: AuthUser) {
-    const invoiceId = await this.proformas.convertToInvoice(id, user.id);
+  async convert(
+    @Param('id') id: string,
+    @Body() body: { taxReviewed?: boolean; taxReviewNote?: string },
+    @CurrentUser() user: AuthUser,
+  ) {
+    const invoiceId = await this.proformas.convertToInvoice(id, body, user.id);
     return { invoiceId };
   }
 }

@@ -87,7 +87,7 @@ export default function EmailLogsPage() {
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
       <div className="mt-6">
-        <Card title={logs ? `${logs.length} emails` : "Email log"}>
+        <Card title={logs ? (logs.length >= 200 ? "Latest 200 emails (search covers these)" : `${logs.length} emails`) : "Email log"}>
           {logs === null ? (
             <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
           ) : (

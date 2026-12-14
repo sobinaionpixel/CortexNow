@@ -38,6 +38,7 @@ export class DashboardService {
 
     const totals = statusGroups.reduce(
       (acc, g) => {
+        if (g.status === 'CANCELLED') return acc;
         acc.billed += Number(g._sum.totalAmount ?? 0);
         acc.collected += Number(g._sum.amountPaid ?? 0);
         acc.outstanding += Number(g._sum.balanceDue ?? 0);
@@ -98,7 +99,7 @@ export class DashboardService {
 
     const groups = await this.prisma.invoice.groupBy({
       by: ['billingPeriod'],
-      where: { billingPeriod: { in: periodList } },
+      where: { billingPeriod: { in: periodList }, status: { not: 'CANCELLED' } },
       _sum: { totalAmount: true, amountPaid: true },
     });
     const byPeriod = new Map(groups.map((g) => [g.billingPeriod, g]));
