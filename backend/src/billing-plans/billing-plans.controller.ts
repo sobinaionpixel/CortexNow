@@ -1,0 +1,48 @@
+import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { CurrentUser } from '@nestjs/authentication';
+import type { AuthUser } from '../auth/credentials.service.js';
+import { BillingPlansService } from './billing-plans.service.js';
+import { BillingRatesService } from './billing-rates.service.js';
+
+@Controller('plans')
+export class BillingPlansController {
+  constructor(
+    private readonly plans: BillingPlansService,
+    private readonly rates: BillingRatesService,
+  ) {}
+
+  @Get()
+  list() {
+    return this.plans.list();
+  }
+
+  @Get(':id')
+  getById(@Param('id') id: string) {
+    return this.plans.getById(id);
+  }
+
+  @Post()
+  create(@Body() body: Parameters<BillingPlansService['create']>[0]) {
+    return this.plans.create(body);
+  }
+
+  @Patch(':id')
+  update(@Param('id') id: string, @Body() body: Parameters<BillingPlansService['update']>[1]) {
+    return this.plans.update(id, body);
+  }
+}
+
+@Controller('billing-rates')
+export class BillingRatesController {
+  constructor(private readonly rates: BillingRatesService) {}
+
+  @Get()
+  list(@Query('upcoming') upcoming?: string) {
+    return this.rates.list({ upcomingOnly: upcoming === 'true' });
+  }
+
+  @Post()
+  create(@Body() body: Parameters<BillingRatesService['create']>[0], @CurrentUser() user: AuthUser) {
+    return this.rates.create(body, user.id);
+  }
+}

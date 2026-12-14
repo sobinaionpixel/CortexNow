@@ -1,0 +1,98 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { apiFetch, ApiError } from "@/lib/api";
+import { Card } from "@/components/ui/Card";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { DataTable } from "@/components/ui/DataTable";
+import { PrintButton } from "@/components/ui/PrintButton";
+
+interface InvoiceRow {
+  id: string;
+  invoiceNumber: string | null;
+  schoolName: string;
+  billingPeriod: string;
+  status: string;
+  totalAmount: number;
+  amountPaid: number;
+  balanceDue: number;
+  dueDate: string | null;
+}
+
+function formatCurrency(amount: number) {
+  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(
+    amount,
+  );
+}
+
+function formatDate(value: string | null) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(
+    new Date(value),
+  );
+}
+
+export default function FinalInvoicesPage() {
+  const router = useRouter();
+  const [invoices, setInvoices] = useState<InvoiceRow[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    apiFetch<InvoiceRow[]>("/invoices")
+      .then(setInvoices)
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          router.push("/login");
+          return;
+        }
+        setError(err instanceof ApiError ? err.message : "Could not load invoices.");
+      });
+  }, [router]);
+
+  return (
+    <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-zinc-900">Final Invoices</h1>
+          <p className="mt-1 text-sm text-zinc-500">Every invoice issued, with its payment status and balance.</p>
+        </div>
+        <PrintButton />
+      </header>
+
+      {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
+
+      <div className="mt-6">
+        <Card title={invoices ? `${invoices.length} invoices` : "Invoices"}>
+          {invoices === null ? (
+            <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
+          ) : (
+            <DataTable
+              rows={invoices}
+              rowKey={(row) => row.id}
+              empty="No invoices issued yet."
+              columns={[
+                {
+                  label: "Invoice #",
+                  render: (r) => (
+                    <Link href={`/invoices/${r.id}`} className="font-medium text-zinc-900 hover:underline">
+                      {r.invoiceNumber ?? "—"}
+                    </Link>
+                  ),
+                },
+                { label: "School", render: (r) => r.schoolName },
+                { label: "Period", render: (r) => r.billingPeriod },
+                { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+                { label: "Due", render: (r) => formatDate(r.dueDate) },
+                { label: "Total", render: (r) => formatCurrency(r.totalAmount), align: "right" },
+                { label: "Paid", render: (r) => formatCurrency(r.amountPaid), align: "right" },
+                { label: "Balance", render: (r) => formatCurrency(r.balanceDue), align: "right" },
+              ]}
+            />
+          )}
+        </Card>
+      </div>
+    </div>
+  );
+}

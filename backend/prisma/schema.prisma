@@ -184,7 +184,8 @@ model AdminUser {
 
   sessions             AdminSession[]
   passwordResetTokens  PasswordResetToken[]
-  countChanges         SubscriptionCountChange[]
+  countChanges         SubscriptionCountChange[] @relation("CountChangeChangedBy")
+  countChangesDecided  SubscriptionCountChange[] @relation("CountChangeDecidedBy")
   proformasCreated     ProformaInvoice[]         @relation("ProformaCreatedBy")
   proformasConfirmed   ProformaInvoice[]         @relation("ProformaConfirmedBy")
   discountsRequested   DiscountApproval[]        @relation("DiscountRequestedBy")
@@ -427,11 +428,16 @@ model SubscriptionCountChange {
   previousCount  Int              @map("previous_count")
   newCount       Int              @map("new_count")
   reason         String           @db.VarChar(500)
+  status         ApprovalStatus   @default(PENDING)
   changedById    String           @map("changed_by_id") @db.Char(36)
+  decidedById    String?          @map("decided_by_id") @db.Char(36)
+  decidedAt      DateTime?        @map("decided_at") @db.DateTime(3)
+  decisionNote   String?          @map("decision_note") @db.VarChar(500)
   createdAt      DateTime         @default(now()) @map("created_at") @db.DateTime(3)
 
   subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-  changedBy    AdminUser    @relation(fields: [changedById], references: [id], onDelete: Restrict)
+  changedBy    AdminUser    @relation("CountChangeChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+  decidedBy    AdminUser?   @relation("CountChangeDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
 
   @@index([subscriptionId, createdAt])
   @@map("subscription_count_changes")

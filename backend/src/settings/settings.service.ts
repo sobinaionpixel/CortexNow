@@ -1,0 +1,106 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AuditLogService } from '../common/audit-log.service.js';
+
+const SETTINGS_KEY = 'app_settings';
+
+export interface AppSettings {
+  companyName: string;
+  companyAddress: string;
+  companyGstin: string;
+  companyPan: string;
+  companyState: string;
+  invoicePrefix: string;
+  receiptPrefix: string;
+  logoUrl: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  bankIfsc: string;
+  bankName: string;
+  upiVpa: string;
+  smtpHost: string;
+  smtpPort: string;
+  smtpUser: string;
+  smtpFrom: string;
+  smtpPass?: string;
+  reminderDaysBeforeDue: number;
+  reminderDaysAfterDue: number;
+  requireMfaForAdmins: boolean;
+}
+
+const DEFAULTS: AppSettings = {
+  companyName: '',
+  companyAddress: '',
+  companyGstin: '',
+  companyPan: '',
+  companyState: '',
+  invoicePrefix: 'CN',
+  receiptPrefix: 'RCPT',
+  logoUrl: '',
+  bankAccountName: '',
+  bankAccountNumber: '',
+  bankIfsc: '',
+  bankName: '',
+  upiVpa: '',
+  smtpHost: '',
+  smtpPort: '587',
+  smtpUser: '',
+  smtpFrom: '',
+  reminderDaysBeforeDue: 3,
+  reminderDaysAfterDue: 3,
+  requireMfaForAdmins: false,
+};
+
+@Injectable()
+export class SettingsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLog: AuditLogService,
+  ) {}
+
+  async get(): Promise<AppSettings & { smtpPassSet: boolean }> {
+    const row = await this.prisma.setting.findUnique({ where: { key: SETTINGS_KEY } });
+    const stored = { ...DEFAULTS, ...((row?.value as Partial<AppSettings>) ?? {}) };
+    const smtpPassSet = Boolean(stored.smtpPass);
+    delete stored.smtpPass;
+    return { ...stored, smtpPassSet };
+  }
+
+  /** Internal use only (sending email) — includes the raw SMTP password. */
+  async getRaw(): Promise<AppSettings> {
+    const row = await this.prisma.setting.findUnique({ where: { key: SETTINGS_KEY } });
+    return { ...DEFAULTS, ...((row?.value as Partial<AppSettings>) ?? {}) };
+  }
+
+  async update(input: Partial<AppSettings>, adminId: string) {
+    const beforeRaw = await this.getRaw();
+    const beforeSafe = await this.get();
+
+    const next = { ...beforeRaw, ...input };
+    if (!input.smtpPass) next.smtpPass = beforeRaw.smtpPass;
+
+    await this.prisma.setting.upsert({
+      where: { key: SETTINGS_KEY },
+      create: { key: SETTINGS_KEY, value: next },
+      update: { value: next },
+    });
+
+    const nextSafe = await this.get();
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'SETTINGS_UPDATED',
+      entityType: 'Setting',
+      entityId: SETTINGS_KEY,
+      before: beforeSafe,
+      after: nextSafe,
+    });
+
+    return nextSafe;
+  }
+
+  async isSmtpConfigured() {
+    const settings = await this.getRaw();
+    return Boolean(settings.smtpHost && settings.smtpUser && settings.smtpFrom && settings.smtpPass);
+  }
+}

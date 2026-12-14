@@ -1,0 +1,231 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { apiFetch, ApiError } from "@/lib/api";
+import { Card } from "@/components/ui/Card";
+
+interface AppSettings {
+  companyName: string;
+  companyAddress: string;
+  companyGstin: string;
+  companyPan: string;
+  companyState: string;
+  invoicePrefix: string;
+  receiptPrefix: string;
+  logoUrl: string;
+  bankAccountName: string;
+  bankAccountNumber: string;
+  bankIfsc: string;
+  bankName: string;
+  upiVpa: string;
+  smtpHost: string;
+  smtpPort: string;
+  smtpUser: string;
+  smtpFrom: string;
+  smtpPass?: string;
+  reminderDaysBeforeDue: number;
+  reminderDaysAfterDue: number;
+  requireMfaForAdmins: boolean;
+  smtpPassSet: boolean;
+}
+
+function Field({
+  label,
+  value,
+  onChange,
+  type = "text",
+  placeholder,
+}: {
+  label: string;
+  value: string | number;
+  onChange: (v: string) => void;
+  type?: string;
+  placeholder?: string;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-medium text-zinc-500">{label}</span>
+      <input
+        type={type}
+        value={value}
+        placeholder={placeholder}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700"
+      />
+    </label>
+  );
+}
+
+export default function SettingsPage() {
+  const router = useRouter();
+  const [settings, setSettings] = useState<AppSettings | null>(null);
+  const [newSmtpPass, setNewSmtpPass] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    apiFetch<AppSettings>("/settings")
+      .then(setSettings)
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          router.push("/login");
+          return;
+        }
+        setError(err instanceof ApiError ? err.message : "Could not load settings.");
+      });
+  }, [router]);
+
+  function set<K extends keyof AppSettings>(key: K, value: AppSettings[K]) {
+    setSettings((prev) => (prev ? { ...prev, [key]: value } : prev));
+    setSaved(false);
+  }
+
+  async function save() {
+    if (!settings) return;
+    setSaving(true);
+    setError(null);
+    setSaved(false);
+    try {
+      const { smtpPassSet: _smtpPassSet, ...rest } = settings;
+      const payload = { ...rest, ...(newSmtpPass ? { smtpPass: newSmtpPass } : {}) };
+      const next = await apiFetch<AppSettings>("/settings", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+      });
+      setSettings(next);
+      setNewSmtpPass("");
+      setSaved(true);
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not save settings.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (settings === null) {
+    return (
+      <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
+        <p className="py-4 text-center text-sm text-zinc-400">{error ?? "Loading…"}</p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
+      <header className="flex items-center justify-between">
+        <div>
+          <h1 className="text-2xl font-semibold text-zinc-900">Application Settings</h1>
+          <p className="mt-1 text-sm text-zinc-500">
+            Company details, numbering, banking, email and reminder configuration.
+          </p>
+        </div>
+        <button
+          onClick={save}
+          disabled={saving}
+          className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+        >
+          {saving ? "Saving…" : "Save changes"}
+        </button>
+      </header>
+
+      {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
+      {saved && <p className="mt-4 text-sm text-emerald-600">Settings saved.</p>}
+
+      <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card title="Company information">
+          <div className="grid grid-cols-1 gap-4">
+            <Field label="Company name" value={settings.companyName} onChange={(v) => set("companyName", v)} />
+            <Field label="Address" value={settings.companyAddress} onChange={(v) => set("companyAddress", v)} />
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="GSTIN" value={settings.companyGstin} onChange={(v) => set("companyGstin", v)} />
+              <Field label="PAN" value={settings.companyPan} onChange={(v) => set("companyPan", v)} />
+            </div>
+            <Field label="State" value={settings.companyState} onChange={(v) => set("companyState", v)} />
+            <Field label="Logo URL" value={settings.logoUrl} onChange={(v) => set("logoUrl", v)} />
+          </div>
+        </Card>
+
+        <Card title="Invoice & receipt numbering">
+          <div className="grid grid-cols-2 gap-4">
+            <Field label="Invoice prefix" value={settings.invoicePrefix} onChange={(v) => set("invoicePrefix", v)} />
+            <Field label="Receipt prefix" value={settings.receiptPrefix} onChange={(v) => set("receiptPrefix", v)} />
+          </div>
+        </Card>
+
+        <Card title="Bank account information">
+          <div className="grid grid-cols-1 gap-4">
+            <Field label="Account name" value={settings.bankAccountName} onChange={(v) => set("bankAccountName", v)} />
+            <div className="grid grid-cols-2 gap-4">
+              <Field
+                label="Account number"
+                value={settings.bankAccountNumber}
+                onChange={(v) => set("bankAccountNumber", v)}
+              />
+              <Field label="IFSC" value={settings.bankIfsc} onChange={(v) => set("bankIfsc", v)} />
+            </div>
+            <Field label="Bank name" value={settings.bankName} onChange={(v) => set("bankName", v)} />
+            <Field label="UPI VPA" value={settings.upiVpa} onChange={(v) => set("upiVpa", v)} />
+          </div>
+        </Card>
+
+        <Card title="SMTP configuration">
+          <div className="grid grid-cols-1 gap-4">
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="SMTP host" value={settings.smtpHost} onChange={(v) => set("smtpHost", v)} />
+              <Field label="SMTP port" value={settings.smtpPort} onChange={(v) => set("smtpPort", v)} />
+            </div>
+            <Field label="SMTP user" value={settings.smtpUser} onChange={(v) => set("smtpUser", v)} />
+            <Field label="From address" value={settings.smtpFrom} onChange={(v) => set("smtpFrom", v)} />
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-zinc-500">
+                SMTP password {settings.smtpPassSet ? "(set — leave blank to keep it)" : "(not set)"}
+              </span>
+              <input
+                type="password"
+                value={newSmtpPass}
+                placeholder={settings.smtpPassSet ? "••••••••" : "Enter a password"}
+                onChange={(e) => setNewSmtpPass(e.target.value)}
+                className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700"
+              />
+            </label>
+            {!settings.smtpPassSet && (
+              <p className="text-xs text-amber-600">
+                SMTP is not fully configured — emails will be logged as failed until this is set up.
+              </p>
+            )}
+          </div>
+        </Card>
+
+        <Card title="Reminder schedule">
+          <div className="grid grid-cols-2 gap-4">
+            <Field
+              label="Days before due date"
+              type="number"
+              value={settings.reminderDaysBeforeDue}
+              onChange={(v) => set("reminderDaysBeforeDue", Number(v))}
+            />
+            <Field
+              label="Days after due date"
+              type="number"
+              value={settings.reminderDaysAfterDue}
+              onChange={(v) => set("reminderDaysAfterDue", Number(v))}
+            />
+          </div>
+        </Card>
+
+        <Card title="User access & security">
+          <label className="flex items-center gap-2 text-sm text-zinc-700">
+            <input
+              type="checkbox"
+              checked={settings.requireMfaForAdmins}
+              onChange={(e) => set("requireMfaForAdmins", e.target.checked)}
+            />
+            Require MFA for Super Admin users
+          </label>
+        </Card>
+      </div>
+    </div>
+  );
+}

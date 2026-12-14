@@ -1,0 +1,89 @@
+import {
+  LayoutDashboard,
+  Building2,
+  Users,
+  ClipboardCheck,
+  Package,
+  IndianRupee,
+  CalendarDays,
+  FileText,
+  FilePlus2,
+  FileCheck2,
+  Wallet,
+  ShieldCheck,
+  Receipt,
+  Mail,
+  Bell,
+  BarChart3,
+  ScrollText,
+  Settings,
+  type LucideIcon,
+} from "lucide-react";
+
+export interface NavItem {
+  label: string;
+  href: string;
+  icon: LucideIcon;
+}
+
+export interface NavSection {
+  title: string;
+  items: NavItem[];
+}
+
+export const NAV_SECTIONS: NavSection[] = [
+  {
+    title: "Overview",
+    items: [{ label: "Dashboard", href: "/dashboard", icon: LayoutDashboard }],
+  },
+  {
+    title: "School Operations",
+    items: [
+      { label: "Tenant / School Management", href: "/schools", icon: Building2 },
+      { label: "Student Count Management", href: "/schools/counts", icon: Users },
+      { label: "Count Approval", href: "/schools/counts/approval", icon: ClipboardCheck },
+    ],
+  },
+  {
+    title: "Subscriptions & Pricing",
+    items: [
+      { label: "Billing Plans", href: "/plans", icon: Package },
+      { label: "Pricing & Rate Management", href: "/plans/rates", icon: IndianRupee },
+      { label: "Effective Dates", href: "/plans/rates/effective-dates", icon: CalendarDays },
+    ],
+  },
+  {
+    title: "Billing",
+    items: [
+      { label: "Invoice Management", href: "/invoices", icon: FileText },
+      { label: "Generate Proforma Invoice", href: "/invoices/proforma/new", icon: FilePlus2 },
+      { label: "Final Invoices", href: "/invoices/final", icon: FileCheck2 },
+    ],
+  },
+  {
+    title: "Payments",
+    items: [
+      { label: "Payment Submissions", href: "/payments/submissions", icon: Wallet },
+      { label: "Payment Verification", href: "/payments/verify", icon: ShieldCheck },
+      { label: "Receipt Management", href: "/receipts", icon: Receipt },
+    ],
+  },
+  {
+    title: "Communication",
+    items: [
+      { label: "Email Logs", href: "/emails", icon: Mail },
+      { label: "Notifications & Reminders", href: "/emails/reminders", icon: Bell },
+    ],
+  },
+  {
+    title: "Insights",
+    items: [
+      { label: "Reports & Analytics", href: "/reports", icon: BarChart3 },
+      { label: "Audit Logs", href: "/audit", icon: ScrollText },
+    ],
+  },
+  {
+    title: "Configuration",
+    items: [{ label: "Application Settings", href: "/settings", icon: Settings }],
+  },
+];
