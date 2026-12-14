@@ -26,6 +26,7 @@ interface SchoolOption {
 
 const ENTITY_TYPES = [
   "Tenant",
+  "CustomerCategory",
   "BillingRate",
   "SubscriptionCountChange",
   "Invoice",
@@ -39,6 +40,9 @@ const ACTIONS = [
   "SCHOOL_CREATED",
   "SCHOOL_UPDATED",
   "SCHOOL_STATUS_CHANGED",
+  "CUSTOMER_CATEGORY_CREATED",
+  "CUSTOMER_CATEGORY_UPDATED",
+  "CUSTOMER_CATEGORY_DELETED",
   "PRICING_UPDATED",
   "STUDENT_COUNT_CHANGED",
   "STUDENT_COUNT_CHANGE_REJECTED",

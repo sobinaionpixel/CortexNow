@@ -3,6 +3,7 @@ import {
   Building2,
   Users,
   ClipboardCheck,
+  Tags,
   Package,
   IndianRupee,
   CalendarDays,
@@ -37,9 +38,10 @@ export const NAV_SECTIONS: NavSection[] = [
     items: [{ label: "Dashboard", href: "/dashboard", icon: LayoutDashboard }],
   },
   {
-    title: "School Operations",
+    title: "Customer Management",
     items: [
-      { label: "Tenant / School Management", href: "/schools", icon: Building2 },
+      { label: "All Customers", href: "/schools", icon: Building2 },
+      { label: "Customer Categories", href: "/schools/categories", icon: Tags },
       { label: "Student Count Management", href: "/schools/counts", icon: Users },
       { label: "Count Approval", href: "/schools/counts/approval", icon: ClipboardCheck },
     ],
