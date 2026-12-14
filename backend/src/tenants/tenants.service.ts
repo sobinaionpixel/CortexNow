@@ -55,6 +55,7 @@ export class TenantsService {
           take: 1,
           orderBy: { createdAt: 'desc' },
         },
+        invoices: { where: { status: { not: 'CANCELLED' } }, select: { balanceDue: true } },
         invoices: { select: { balanceDue: true } },
         customerCategory: true,
       },

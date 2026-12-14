@@ -66,6 +66,7 @@ export class ReportsService {
         tenantId: filters.tenantId || undefined,
         balanceDue: { gt: 0 },
         status: { notIn: ['CANCELLED', 'PAID'] },
+        dueDate: dateRange(filters),
       },
       include: { tenant: true },
       orderBy: { dueDate: 'asc' },
@@ -82,7 +83,7 @@ export class ReportsService {
 
   async overdue(filters: ReportFilters) {
     const invoices = await this.prisma.invoice.findMany({
-      where: { tenantId: filters.tenantId || undefined, status: 'OVERDUE' },
+      where: { tenantId: filters.tenantId || undefined, status: 'OVERDUE', dueDate: dateRange(filters) },
       include: { tenant: true },
       orderBy: { dueDate: 'asc' },
     });
@@ -139,8 +140,14 @@ export class ReportsService {
   }
 
   async subscription(filters: ReportFilters) {
+    // Agreements that were running at any time within the chosen dates.
+    const range = dateRange(filters);
     const subs = await this.prisma.subscription.findMany({
-      where: { tenantId: filters.tenantId || undefined },
+      where: {
+        tenantId: filters.tenantId || undefined,
+        agreementStart: range?.lte && { lte: range.lte },
+        agreementEnd: range?.gte && { gte: range.gte },
+      },
       include: { tenant: true, plan: true },
       orderBy: { tenant: { name: 'asc' } },
     });

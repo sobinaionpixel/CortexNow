@@ -51,6 +51,10 @@ export default function GenerateProformaPage() {
       setError("Enter a discount value greater than zero, or turn the discount off.");
       return;
     }
+    if (discountEnabled && !discountReason.trim()) {
+      setError("Enter a reason for the discount.");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -64,7 +68,7 @@ export default function GenerateProformaPage() {
             : {}),
         }),
       });
-      router.push(`/invoices/proforma/${proforma.id}`);
+      router.replace(`/invoices/proforma/${proforma.id}`);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not generate the proforma.");
     } finally {

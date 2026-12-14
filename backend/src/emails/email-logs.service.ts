@@ -36,7 +36,6 @@ export class EmailLogsService {
       where: { status: 'OVERDUE', balanceDue: { gt: 0 } },
       include: { tenant: { include: { contacts: true } } },
       orderBy: { dueDate: 'asc' },
-      take: 100,
     });
 
     return invoices.map((inv) => {
@@ -58,6 +57,9 @@ export class EmailLogsService {
       include: { tenant: { include: { contacts: true } } },
     });
     if (!invoice) throw new Error('Invoice not found.');
+    if (['DRAFT', 'PAID', 'CANCELLED'].includes(invoice.status) || Number(invoice.balanceDue) <= 0) {
+      throw new Error('This invoice has nothing outstanding to remind about.');
+    }
 
     const contact = invoice.tenant?.contacts.find((c) => c.receivesInvoices) ?? invoice.tenant?.contacts[0] ?? null;
     if (!contact?.email) throw new Error('This school has no contact email on file.');

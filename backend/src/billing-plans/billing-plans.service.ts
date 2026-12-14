@@ -1,5 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { AuditLogService } from '../common/audit-log.service.js';
 
 interface PlanInput {
   code: string;
@@ -21,7 +22,10 @@ function blank(value?: string | null) {
 
 @Injectable()
 export class BillingPlansService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLog: AuditLogService,
+  ) {}
 
   async list() {
     const plans = await this.prisma.billingPlan.findMany({
@@ -86,13 +90,13 @@ export class BillingPlansService {
     };
   }
 
-  async create(input: PlanInput) {
+  async create(input: PlanInput, adminId: string) {
     this.validate(input);
 
     const existing = await this.prisma.billingPlan.findUnique({ where: { code: input.code } });
     if (existing) throw new BadRequestException('A plan with this code already exists.');
 
-    return this.prisma.billingPlan.create({
+    const created = await this.prisma.billingPlan.create({
       data: {
         code: input.code,
         name: input.name,
@@ -104,9 +108,19 @@ export class BillingPlansService {
         gstRate: input.gstRate ?? null,
       },
     });
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'PLAN_CREATED',
+      entityType: 'BillingPlan',
+      entityId: created.id,
+      after: { code: created.code, defaultRate: input.defaultRate, gstRate: input.gstRate ?? null },
+    });
+
+    return created;
   }
 
-  async update(id: string, input: PlanInput) {
+  async update(id: string, input: PlanInput, adminId: string) {
     this.validate(input);
 
     const plan = await this.prisma.billingPlan.findUnique({ where: { id } });
@@ -117,7 +131,7 @@ export class BillingPlansService {
       if (codeTaken) throw new BadRequestException('A plan with this code already exists.');
     }
 
-    return this.prisma.billingPlan.update({
+    const updated = await this.prisma.billingPlan.update({
       where: { id },
       data: {
         code: input.code,
@@ -131,6 +145,17 @@ export class BillingPlansService {
         isActive: input.isActive ?? plan.isActive,
       },
     });
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'PLAN_UPDATED',
+      entityType: 'BillingPlan',
+      entityId: id,
+      before: { defaultRate: Number(plan.defaultRate), gstRate: plan.gstRate === null ? null : Number(plan.gstRate) },
+      after: { defaultRate: input.defaultRate, gstRate: input.gstRate ?? null },
+    });
+
+    return updated;
   }
 
   private validate(input: PlanInput) {
@@ -138,6 +163,13 @@ export class BillingPlansService {
     if (!input.name?.trim()) throw new BadRequestException('Plan name is required.');
     if (input.defaultRate === undefined || Number(input.defaultRate) <= 0) {
       throw new BadRequestException('Default rate per student must be greater than zero.');
+    }
+    const { gstRate, dueDays } = input;
+    if (gstRate !== undefined && gstRate !== null && !(Number(gstRate) >= 0 && Number(gstRate) <= 100)) {
+      throw new BadRequestException('GST rate must be between 0 and 100.');
+    }
+    if (dueDays !== undefined && dueDays !== null && !(Number.isInteger(dueDays) && dueDays >= 0)) {
+      throw new BadRequestException('Due days must be a whole number of zero or more.');
     }
     if (input.billingCycle && !VALID_CYCLES.includes(input.billingCycle)) {
       throw new BadRequestException('Billing cycle must be MONTHLY, QUARTERLY, HALF_YEARLY or ANNUAL.');

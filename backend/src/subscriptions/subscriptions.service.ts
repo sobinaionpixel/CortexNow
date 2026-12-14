@@ -2,12 +2,22 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { BillingCycle, CountChangeScope } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
+import {
+  calendarDate,
+  isBillingPeriod,
+  isUniqueViolation,
+  optionalText,
+  positiveMoney,
+} from '../common/validation.js';
 
 interface CountChangeInput {
   newCount: number;
   reason: string;
   appliesTo?: CountChangeScope;
+  billingPeriod?: string;
 }
+
+const MAX_STUDENTS = 10_000_000;
 
 interface CreateSubscriptionInput {
   tenantId: string;
@@ -33,14 +43,23 @@ export class SubscriptionsService {
     private readonly auditLog: AuditLogService,
   ) {}
 
-  async create(input: CreateSubscriptionInput) {
+  async create(input: CreateSubscriptionInput, adminId: string) {
     if (!input.tenantId) throw new BadRequestException('Select a school.');
     if (!input.planId) throw new BadRequestException('Select a billing plan.');
     if (!input.agreementStart || !input.agreementEnd) {
       throw new BadRequestException('Agreement start and end dates are required.');
     }
-    if (!Number.isInteger(input.agreedStudentCount) || input.agreedStudentCount <= 0) {
+    if (
+      !Number.isInteger(input.agreedStudentCount) ||
+      input.agreedStudentCount <= 0 ||
+      input.agreedStudentCount > MAX_STUDENTS
+    ) {
       throw new BadRequestException('Agreed student count must be a whole number greater than zero.');
+    }
+    const agreementStart = calendarDate(input.agreementStart, 'Agreement start');
+    const agreementEnd = calendarDate(input.agreementEnd, 'Agreement end');
+    if (agreementEnd <= agreementStart) {
+      throw new BadRequestException('Agreement end must be after the agreement start.');
     }
 
     const tenant = await this.prisma.tenant.findUnique({ where: { id: input.tenantId } });
@@ -56,15 +75,20 @@ export class SubscriptionsService {
       throw new BadRequestException('This school already has an active subscription.');
     }
 
-    const ratePerStudent = input.ratePerStudent && input.ratePerStudent > 0 ? input.ratePerStudent : Number(plan.defaultRate);
+    const ratePerStudent = input.ratePerStudent
+      ? positiveMoney(input.ratePerStudent, 'Rate per student')
+      : await this.prefillRate(plan, tenant, agreementStart);
 
-    const subscription = await this.prisma.subscription.create({
+    const subscription = await this.prisma.subscription
+      .create({
       data: {
+        // Unique while active: blocks two simultaneous requests creating two subscriptions.
+        activeKey: input.tenantId,
         tenantId: input.tenantId,
         planId: input.planId,
         agreementReference: input.agreementReference?.trim() || null,
-        agreementStart: new Date(input.agreementStart),
-        agreementEnd: new Date(input.agreementEnd),
+        agreementStart,
+        agreementEnd,
         billingCycle: input.billingCycle ?? plan.billingCycle,
         agreedStudentCount: input.agreedStudentCount,
         currentStudentCount: input.agreedStudentCount,
@@ -72,9 +96,50 @@ export class SubscriptionsService {
         status: 'ACTIVE',
         notes: input.notes?.trim() || null,
       },
+      })
+      .catch((error: unknown) => {
+        if (isUniqueViolation(error)) {
+          throw new BadRequestException('This school already has an active subscription.');
+        }
+        throw error;
+      });
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'SUBSCRIPTION_CREATED',
+      entityType: 'Subscription',
+      entityId: subscription.id,
+      tenantId: tenant.id,
+      after: { agreedStudentCount: input.agreedStudentCount, ratePerStudent },
     });
 
     return this.getById(subscription.id);
+  }
+
+  /** Rate history for this school, its billing account or the plan, in that order. */
+  private async prefillRate(
+    plan: { id: string; defaultRate: unknown },
+    tenant: { id: string; billingAccountId: string },
+    on: Date,
+  ): Promise<number> {
+    const scopes = [
+      { tenantId: tenant.id },
+      { tenantId: null, billingAccountId: tenant.billingAccountId },
+      { tenantId: null, billingAccountId: null },
+    ];
+    for (const scope of scopes) {
+      const rate = await this.prisma.billingRate.findFirst({
+        where: {
+          planId: plan.id,
+          ...scope,
+          effectiveFrom: { lte: on },
+          OR: [{ effectiveTo: null }, { effectiveTo: { gte: on } }],
+        },
+        orderBy: { effectiveFrom: 'desc' },
+      });
+      if (rate) return Number(rate.ratePerStudent);
+    }
+    return Number(plan.defaultRate);
   }
 
   async list() {
@@ -141,29 +206,52 @@ export class SubscriptionsService {
   }
 
   async recordCountChange(subscriptionId: string, input: CountChangeInput, changedById: string) {
-    if (!Number.isInteger(input.newCount) || input.newCount < 0) {
+    if (!Number.isInteger(input.newCount) || input.newCount < 0 || input.newCount > MAX_STUDENTS) {
       throw new BadRequestException('Revised student count must be a non-negative whole number.');
     }
-    if (!input.reason?.trim()) {
+    const reason = optionalText(input.reason, 'Reason', 500);
+    if (!reason) {
       throw new BadRequestException('A reason is required for every count change.');
     }
 
     const subscription = await this.prisma.subscription.findUnique({ where: { id: subscriptionId } });
     if (!subscription) throw new NotFoundException('Subscription not found.');
 
-    const appliesTo = input.appliesTo ?? 'THIS_PERIOD';
+    if (subscription.status !== 'ACTIVE') {
+      throw new BadRequestException('Counts can only be changed on an active subscription.');
+    }
 
-    await this.prisma.subscriptionCountChange.create({
+    const appliesTo = input.appliesTo ?? 'THIS_PERIOD';
+    if (appliesTo !== 'THIS_PERIOD' && appliesTo !== 'ONGOING') {
+      throw new BadRequestException('Applies-to must be THIS_PERIOD or ONGOING.');
+    }
+    const billingPeriod = appliesTo === 'THIS_PERIOD' ? (input.billingPeriod ?? currentBillingPeriod()) : null;
+    if (billingPeriod !== null && !isBillingPeriod(billingPeriod)) {
+      throw new BadRequestException('Billing period must be in YYYY-MM format.');
+    }
+
+    const change = await this.prisma.subscriptionCountChange.create({
       data: {
         subscriptionId,
-        billingPeriod: appliesTo === 'THIS_PERIOD' ? currentBillingPeriod() : null,
+        billingPeriod,
         appliesTo,
         previousCount: subscription.currentStudentCount,
         newCount: input.newCount,
-        reason: input.reason.trim(),
+        reason,
         changedById,
         status: 'PENDING',
       },
+    });
+
+    await this.auditLog.record({
+      actorId: changedById,
+      action: 'STUDENT_COUNT_CHANGE_REQUESTED',
+      entityType: 'SubscriptionCountChange',
+      entityId: change.id,
+      tenantId: subscription.tenantId,
+      before: { count: change.previousCount },
+      after: { count: change.newCount, appliesTo, billingPeriod },
+      reason,
     });
 
     return this.getById(subscriptionId);
@@ -176,23 +264,23 @@ export class SubscriptionsService {
       throw new BadRequestException('This change has already been decided.');
     }
 
-    if (decision === 'APPROVED') {
-      await this.prisma.$transaction([
-        this.prisma.subscriptionCountChange.update({
-          where: { id: changeId },
-          data: { status: 'APPROVED', decidedById, decidedAt: new Date(), decisionNote: note?.trim() || null },
-        }),
-        this.prisma.subscription.update({
+    const decisionNote = optionalText(note, 'Note', 500);
+    await this.prisma.$transaction(async (tx) => {
+      // Only one request can decide a pending change.
+      const claimed = await tx.subscriptionCountChange.updateMany({
+        where: { id: changeId, status: 'PENDING' },
+        data: { status: decision, decidedById, decidedAt: new Date(), decisionNote },
+      });
+      if (claimed.count === 0) throw new BadRequestException('This change has already been decided.');
+
+      // A one-period change is read when that period is billed; it must not alter the ongoing count.
+      if (decision === 'APPROVED' && change.appliesTo === 'ONGOING') {
+        await tx.subscription.update({
           where: { id: change.subscriptionId },
           data: { currentStudentCount: change.newCount },
-        }),
-      ]);
-    } else {
-      await this.prisma.subscriptionCountChange.update({
-        where: { id: changeId },
-        data: { status: 'REJECTED', decidedById, decidedAt: new Date(), decisionNote: note?.trim() || null },
-      });
-    }
+        });
+      }
+    });
 
     const subscription = await this.prisma.subscription.findUnique({ where: { id: change.subscriptionId } });
     await this.auditLog.record({
@@ -203,7 +291,7 @@ export class SubscriptionsService {
       tenantId: subscription?.tenantId ?? null,
       before: { count: change.previousCount },
       after: { count: change.newCount },
-      reason: note?.trim() || null,
+      reason: decisionNote,
     });
 
     return this.listCountChanges();
@@ -213,7 +301,6 @@ export class SubscriptionsService {
     const changes = await this.prisma.subscriptionCountChange.findMany({
       include: { subscription: { include: { tenant: true, plan: true } }, changedBy: true, decidedBy: true },
       orderBy: { createdAt: 'desc' },
-      take: 100,
     });
 
     return changes.map((c) => ({

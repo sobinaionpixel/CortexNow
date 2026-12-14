@@ -22,13 +22,17 @@ export class BillingPlansController {
   }
 
   @Post()
-  create(@Body() body: Parameters<BillingPlansService['create']>[0]) {
-    return this.plans.create(body);
+  create(@Body() body: Parameters<BillingPlansService['create']>[0], @CurrentUser() user: AuthUser) {
+    return this.plans.create(body, user.id);
   }
 
   @Patch(':id')
-  update(@Param('id') id: string, @Body() body: Parameters<BillingPlansService['update']>[1]) {
-    return this.plans.update(id, body);
+  update(
+    @Param('id') id: string,
+    @Body() body: Parameters<BillingPlansService['update']>[1],
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.plans.update(id, body, user.id);
   }
 }
 

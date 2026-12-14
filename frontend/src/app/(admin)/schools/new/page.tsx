@@ -21,7 +21,7 @@ export default function NewSchoolPage() {
       method: "POST",
       body: JSON.stringify(data),
     });
-    router.push(`/schools/${school.id}`);
+    router.replace(`/schools/${school.id}`);
   }
 
   return (
