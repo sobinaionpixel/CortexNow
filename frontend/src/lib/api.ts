@@ -1,0 +1,77 @@
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
+const TOKEN_KEY = "cortexnow_token";
+const USER_KEY = "cortexnow_user";
+
+export interface AuthUser {
+  id: string;
+  email: string;
+  name: string;
+  role: string;
+}
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.status = status;
+  }
+}
+
+export function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY);
+}
+
+export function getStoredUser(): AuthUser | null {
+  if (typeof window === "undefined") return null;
+  const raw = window.localStorage.getItem(USER_KEY);
+  return raw ? (JSON.parse(raw) as AuthUser) : null;
+}
+
+export function clearSession() {
+  window.localStorage.removeItem(TOKEN_KEY);
+  window.localStorage.removeItem(USER_KEY);
+}
+
+function setSession(token: string, user: AuthUser) {
+  window.localStorage.setItem(TOKEN_KEY, token);
+  window.localStorage.setItem(USER_KEY, JSON.stringify(user));
+}
+
+export async function apiFetch<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    ...options,
+    headers: {
+      "Content-Type": "application/json",
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      ...options.headers,
+    },
+  });
+
+  if (res.status === 401) {
+    const body = await res.json().catch(() => null);
+    if (token) {
+      // A request we sent a token with was rejected: the token expired or was revoked.
+      clearSession();
+      throw new ApiError(401, "Your session expired. Please sign in again.");
+    }
+    throw new ApiError(401, body?.message ?? "Invalid email or password");
+  }
+
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new ApiError(res.status, body?.message ?? "Request failed");
+  }
+
+  return res.json() as Promise<T>;
+}
+
+export async function login(email: string, password: string): Promise<AuthUser> {
+  const data = await apiFetch<{ accessToken: string; user: AuthUser }>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  setSession(data.accessToken, data.user);
+  return data.user;
+}

@@ -1,0 +1,504 @@
+"use client";
+
+import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useParams, useRouter } from "next/navigation";
+import { apiFetch, ApiError } from "@/lib/api";
+import { Card } from "@/components/ui/Card";
+import { StatusBadge } from "@/components/ui/StatusBadge";
+import { DataTable } from "@/components/ui/DataTable";
+import { BackButton } from "@/components/ui/BackButton";
+import { SchoolForm, type SchoolFormData } from "@/components/schools/SchoolForm";
+
+interface PlanOption {
+  id: string;
+  name: string;
+  billingCycle: string;
+  defaultRate: number;
+}
+
+interface Contact {
+  id: string;
+  name: string;
+  email: string;
+  phone: string | null;
+  designation: string | null;
+  isPrimary: boolean;
+  receivesInvoices: boolean;
+  receivesReceipts: boolean;
+}
+
+interface SubscriptionRow {
+  id: string;
+  planName: string;
+  billingCycle: string;
+  agreementStart: string;
+  agreementEnd: string;
+  agreedStudentCount: number;
+  currentStudentCount: number;
+  ratePerStudent: number;
+  status: string;
+}
+
+interface InvoiceRow {
+  id: string;
+  invoiceNumber: string | null;
+  billingPeriod: string;
+  status: string;
+  totalAmount: number;
+  amountPaid: number;
+  balanceDue: number;
+  issueDate: string | null;
+  dueDate: string | null;
+}
+
+interface PaymentRow {
+  id: string;
+  status: string;
+  amountSubmitted: number;
+  amountVerified: number | null;
+  paymentDate: string;
+  transactionRef: string;
+}
+
+interface SchoolDetail {
+  id: string;
+  code: string;
+  name: string;
+  legalName: string | null;
+  status: string;
+  addressLine1: string | null;
+  addressLine2: string | null;
+  city: string | null;
+  state: string | null;
+  stateCode: string | null;
+  postalCode: string | null;
+  gstin: string | null;
+  pan: string | null;
+  cortexReference: string | null;
+  notes: string | null;
+  createdAt: string;
+  contacts: Contact[];
+  subscriptions: SubscriptionRow[];
+  invoices: InvoiceRow[];
+  payments: PaymentRow[];
+}
+
+function formatCurrency(amount: number) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 0,
+  }).format(amount);
+}
+
+function formatDate(value: string | null) {
+  if (!value) return "—";
+  return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(
+    new Date(value),
+  );
+}
+
+function toFormData(school: SchoolDetail): SchoolFormData {
+  return {
+    code: school.code,
+    name: school.name,
+    legalName: school.legalName ?? "",
+    addressLine1: school.addressLine1 ?? "",
+    addressLine2: school.addressLine2 ?? "",
+    city: school.city ?? "",
+    state: school.state ?? "",
+    stateCode: school.stateCode ?? "",
+    postalCode: school.postalCode ?? "",
+    gstin: school.gstin ?? "",
+    pan: school.pan ?? "",
+    cortexReference: school.cortexReference ?? "",
+    notes: school.notes ?? "",
+    contacts: school.contacts.map((c) => ({
+      name: c.name,
+      email: c.email,
+      phone: c.phone ?? "",
+      designation: c.designation ?? "",
+      isPrimary: c.isPrimary,
+      receivesInvoices: c.receivesInvoices,
+      receivesReceipts: c.receivesReceipts,
+    })),
+  };
+}
+
+export default function SchoolDetailPage() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const [school, setSchool] = useState<SchoolDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [editing, setEditing] = useState(false);
+  const [statusSaving, setStatusSaving] = useState(false);
+
+  const [plans, setPlans] = useState<PlanOption[]>([]);
+  const [showSubForm, setShowSubForm] = useState(false);
+  const [planId, setPlanId] = useState("");
+  const [agreedStudentCount, setAgreedStudentCount] = useState("");
+  const [ratePerStudent, setRatePerStudent] = useState("");
+  const [agreementStart, setAgreementStart] = useState(new Date().toISOString().slice(0, 10));
+  const [agreementEnd, setAgreementEnd] = useState("");
+  const [agreementReference, setAgreementReference] = useState("");
+  const [subError, setSubError] = useState<string | null>(null);
+  const [subSaving, setSubSaving] = useState(false);
+
+  const load = useCallback(() => {
+    apiFetch<SchoolDetail>(`/schools/${id}`)
+      .then(setSchool)
+      .catch((err) => {
+        if (err instanceof ApiError && err.status === 401) {
+          router.push("/login");
+          return;
+        }
+        setError(err instanceof ApiError ? err.message : "Could not load this school.");
+      });
+  }, [id, router]);
+
+  useEffect(() => {
+    load();
+    apiFetch<PlanOption[]>("/plans").then(setPlans).catch(() => {});
+  }, [load]);
+
+  function selectPlan(value: string) {
+    setPlanId(value);
+    const plan = plans.find((p) => p.id === value);
+    if (plan && !ratePerStudent) setRatePerStudent(String(plan.defaultRate));
+  }
+
+  async function handleAddSubscription(e: FormEvent) {
+    e.preventDefault();
+    setSubError(null);
+
+    if (!planId) {
+      setSubError("Select a billing plan.");
+      return;
+    }
+    const count = Number(agreedStudentCount);
+    if (!Number.isInteger(count) || count <= 0) {
+      setSubError("Agreed student count must be a whole number greater than zero.");
+      return;
+    }
+    if (!agreementStart || !agreementEnd) {
+      setSubError("Agreement start and end dates are required.");
+      return;
+    }
+
+    setSubSaving(true);
+    try {
+      await apiFetch("/subscriptions", {
+        method: "POST",
+        body: JSON.stringify({
+          tenantId: id,
+          planId,
+          agreedStudentCount: count,
+          ratePerStudent: ratePerStudent ? Number(ratePerStudent) : undefined,
+          agreementStart,
+          agreementEnd,
+          agreementReference: agreementReference.trim() || undefined,
+        }),
+      });
+      setShowSubForm(false);
+      setPlanId("");
+      setAgreedStudentCount("");
+      setRatePerStudent("");
+      setAgreementEnd("");
+      setAgreementReference("");
+      load();
+    } catch (err) {
+      setSubError(err instanceof ApiError ? err.message : "Could not create this subscription.");
+    } finally {
+      setSubSaving(false);
+    }
+  }
+
+  async function handleUpdate(data: SchoolFormData) {
+    await apiFetch(`/schools/${id}`, { method: "PATCH", body: JSON.stringify(data) });
+    setEditing(false);
+    load();
+  }
+
+  async function handleStatusChange(status: string) {
+    if (!school || status === school.status) return;
+    setStatusSaving(true);
+    try {
+      await apiFetch(`/schools/${id}/status`, { method: "PATCH", body: JSON.stringify({ status }) });
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not update status.");
+    } finally {
+      setStatusSaving(false);
+    }
+  }
+
+  if (error) {
+    return (
+      <div className="flex flex-1 items-center justify-center">
+        <p className="text-sm text-red-600">{error}</p>
+      </div>
+    );
+  }
+
+  if (!school) {
+    return <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">Loading…</div>;
+  }
+
+  if (editing) {
+    return (
+      <div className="mx-auto w-full max-w-3xl flex-1 px-6 py-8">
+        <h1 className="text-2xl font-semibold text-zinc-900">Edit {school.name}</h1>
+        <div className="mt-6">
+          <SchoolForm
+            initial={toFormData(school)}
+            submitLabel="Save changes"
+            onSubmit={handleUpdate}
+            onCancel={() => setEditing(false)}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  const primaryContact = school.contacts.find((c) => c.isPrimary) ?? school.contacts[0] ?? null;
+
+  return (
+    <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
+      <BackButton fallbackHref="/schools" />
+      <header className="flex items-center justify-between">
+        <div>
+          <div className="flex items-center gap-3">
+            <h1 className="text-2xl font-semibold text-zinc-900">{school.name}</h1>
+            <StatusBadge status={school.status} />
+          </div>
+          <p className="mt-1 text-sm text-zinc-500">
+            Code <span className="font-medium text-zinc-700">{school.code}</span>
+            {school.gstin && (
+              <>
+                {" "}
+                · GSTIN <span className="font-medium text-zinc-700">{school.gstin}</span>
+              </>
+            )}
+          </p>
+        </div>
+        <div className="flex items-center gap-3">
+          <select
+            value={school.status}
+            disabled={statusSaving}
+            onChange={(e) => handleStatusChange(e.target.value)}
+            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-zinc-700 disabled:opacity-50"
+          >
+            <option value="ACTIVE">Active</option>
+            <option value="SUSPENDED">Suspended</option>
+            <option value="CLOSED">Closed</option>
+          </select>
+          <button
+            onClick={() => setEditing(true)}
+            className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
+          >
+            Edit
+          </button>
+        </div>
+      </header>
+
+      <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card title="School details">
+          <dl className="grid grid-cols-2 gap-y-2 text-sm">
+            <dt className="text-zinc-500">Legal name</dt>
+            <dd className="text-zinc-700">{school.legalName ?? "—"}</dd>
+            <dt className="text-zinc-500">Address</dt>
+            <dd className="text-zinc-700">
+              {[school.addressLine1, school.addressLine2, school.city, school.state, school.postalCode]
+                .filter(Boolean)
+                .join(", ") || "—"}
+            </dd>
+            <dt className="text-zinc-500">PAN</dt>
+            <dd className="text-zinc-700">{school.pan ?? "—"}</dd>
+            <dt className="text-zinc-500">Bank / payment reference</dt>
+            <dd className="text-zinc-700">{school.cortexReference ?? "—"}</dd>
+            <dt className="text-zinc-500">Notes</dt>
+            <dd className="text-zinc-700">{school.notes ?? "—"}</dd>
+          </dl>
+        </Card>
+
+        <Card title="Contacts">
+          {school.contacts.length === 0 ? (
+            <p className="py-4 text-center text-sm text-zinc-400">No contacts on file.</p>
+          ) : (
+            <ul className="space-y-3">
+              {school.contacts.map((contact) => (
+                <li key={contact.id} className="text-sm">
+                  <div className="flex items-center gap-2">
+                    <span className="font-medium text-zinc-900">{contact.name}</span>
+                    {contact.isPrimary && (
+                      <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600">
+                        Primary / billing
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-zinc-500">
+                    {contact.email}
+                    {contact.phone ? ` · ${contact.phone}` : ""}
+                    {contact.designation ? ` · ${contact.designation}` : ""}
+                  </p>
+                </li>
+              ))}
+            </ul>
+          )}
+          {primaryContact && (
+            <p className="mt-3 text-xs text-zinc-400">
+              Receives invoices: {primaryContact.receivesInvoices ? "Yes" : "No"} · Receives receipts:{" "}
+              {primaryContact.receivesReceipts ? "Yes" : "No"}
+            </p>
+          )}
+        </Card>
+      </section>
+
+      <section className="mt-6">
+        <Card
+          title={`Subscription history (${school.subscriptions.length})`}
+          action={
+            !school.subscriptions.some((s) => s.status === "ACTIVE") && (
+              <button
+                onClick={() => setShowSubForm((v) => !v)}
+                className="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+              >
+                {showSubForm ? "Close" : "+ Add subscription"}
+              </button>
+            )
+          }
+        >
+          {showSubForm && (
+            <form onSubmit={handleAddSubscription} className="mb-4 space-y-4 rounded-lg border border-zinc-200 p-4">
+              {subError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{subError}</p>}
+
+              <label className="block text-sm">
+                <span className="text-zinc-600">Billing plan</span>
+                <select
+                  value={planId}
+                  onChange={(e) => selectPlan(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                >
+                  <option value="">Select a plan…</option>
+                  {plans.map((plan) => (
+                    <option key={plan.id} value={plan.id}>
+                      {plan.name} ({plan.billingCycle.replace("_", "-")})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <div className="grid grid-cols-2 gap-4">
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Agreed student count</span>
+                  <input
+                    type="number"
+                    min={1}
+                    value={agreedStudentCount}
+                    onChange={(e) => setAgreedStudentCount(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                  />
+                </label>
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Rate / student (₹)</span>
+                  <input
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={ratePerStudent}
+                    onChange={(e) => setRatePerStudent(e.target.value)}
+                    placeholder="Defaults to plan rate"
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Agreement start</span>
+                  <input
+                    type="date"
+                    value={agreementStart}
+                    onChange={(e) => setAgreementStart(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                  />
+                </label>
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Agreement end</span>
+                  <input
+                    type="date"
+                    value={agreementEnd}
+                    onChange={(e) => setAgreementEnd(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                  />
+                </label>
+              </div>
+
+              <label className="block text-sm">
+                <span className="text-zinc-600">Agreement reference</span>
+                <input
+                  value={agreementReference}
+                  onChange={(e) => setAgreementReference(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                />
+              </label>
+
+              <button
+                type="submit"
+                disabled={subSaving}
+                className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+              >
+                {subSaving ? "Saving…" : "Create subscription"}
+              </button>
+            </form>
+          )}
+
+          <DataTable
+            rows={school.subscriptions}
+            rowKey={(row) => row.id}
+            empty="No subscriptions yet. Add one so this school can be billed."
+            columns={[
+              { label: "Plan", render: (r) => r.planName },
+              { label: "Cycle", render: (r) => r.billingCycle },
+              { label: "Agreement", render: (r) => `${formatDate(r.agreementStart)} – ${formatDate(r.agreementEnd)}` },
+              { label: "Students (agreed / current)", render: (r) => `${r.agreedStudentCount} / ${r.currentStudentCount}` },
+              { label: "Rate / student", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
+              { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+            ]}
+          />
+        </Card>
+      </section>
+
+      <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Card title={`Invoice history (${school.invoices.length})`}>
+          <DataTable
+            rows={school.invoices}
+            rowKey={(row) => row.id}
+            empty="No invoices yet."
+            columns={[
+              { label: "Period", render: (r) => r.billingPeriod },
+              { label: "Invoice #", render: (r) => r.invoiceNumber ?? "—" },
+              { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+              { label: "Due", render: (r) => formatDate(r.dueDate) },
+              { label: "Balance", render: (r) => formatCurrency(r.balanceDue), align: "right" },
+            ]}
+          />
+        </Card>
+
+        <Card title={`Payment history (${school.payments.length})`}>
+          <DataTable
+            rows={school.payments}
+            rowKey={(row) => row.id}
+            empty="No payments yet."
+            columns={[
+              { label: "Date", render: (r) => formatDate(r.paymentDate) },
+              { label: "Ref", render: (r) => r.transactionRef },
+              { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+              { label: "Amount", render: (r) => formatCurrency(r.amountSubmitted), align: "right" },
+            ]}
+          />
+        </Card>
+      </section>
+    </div>
+  );
+}

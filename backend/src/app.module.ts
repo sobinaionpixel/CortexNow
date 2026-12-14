@@ -1,12 +1,29 @@
 import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
 import { createObserveModule } from '@nestjs/observe';
+import { AuthenticationModule } from '@nestjs/authentication';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { PrismaModule } from './prisma/prisma.module.js';
+import { CommonModule } from './common/common.module.js';
+import { AuthModule } from './auth/auth.module.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
+import { TenantsModule } from './tenants/tenants.module.js';
+import { SubscriptionsModule } from './subscriptions/subscriptions.module.js';
+import { BillingPlansModule } from './billing-plans/billing-plans.module.js';
+import { InvoicesModule } from './invoices/invoices.module.js';
+import { PaymentsModule } from './payments/payments.module.js';
+import { AuditModule } from './audit/audit.module.js';
+import { SettingsModule } from './settings/settings.module.js';
+import { EmailsModule } from './emails/emails.module.js';
+import { ReportsModule } from './reports/reports.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
 @Module({
   imports: [
+    // Loads backend/.env into process.env before anything else needs it.
+    ConfigModule.forRoot({ isGlobal: true }),
     // Distributed tracing, auto-correlated logs, request/job metrics, error
     // telemetry, alarms, and more — out of the box. Sign up at https://observe.nestjs.com,
     // then run `npx @nestjs/observe link` to write your key pair into .env.
@@ -15,6 +32,28 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
       appSecret: process.env.OBSERVE_APP_SECRET ?? 'YOUR_APP_SECRET',
       serviceId: 'backend',
     }),
+    // Bearer-token auth for the Super Admin app: short-lived access tokens,
+    // no refresh-token store yet (clients sign in again once a token expires).
+    AuthenticationModule.forRoot({
+      accessToken: {
+        key: process.env.JWT_SECRET ?? 'dev-only-insecure-secret-change-me-before-deploying',
+        ttl: '30m',
+      },
+      refreshToken: false,
+    }),
+    PrismaModule,
+    CommonModule,
+    AuthModule,
+    DashboardModule,
+    TenantsModule,
+    SubscriptionsModule,
+    BillingPlansModule,
+    InvoicesModule,
+    PaymentsModule,
+    AuditModule,
+    SettingsModule,
+    EmailsModule,
+    ReportsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

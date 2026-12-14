@@ -1,0 +1,112 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { InvoicesService } from '../invoices/invoices.service.js';
+
+@Injectable()
+export class DashboardService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly invoices: InvoicesService,
+  ) {}
+
+  async getSummary(period?: string) {
+    await this.invoices.markOverdueInvoices();
+
+    const resolvedPeriod = period ?? (await this.resolveLatestPeriod());
+
+    const [statusGroups, paymentsAwaiting, overdueInvoices, trend] = await Promise.all([
+      this.prisma.invoice.groupBy({
+        by: ['status'],
+        where: { billingPeriod: resolvedPeriod },
+        _count: { _all: true },
+        _sum: { totalAmount: true, amountPaid: true, balanceDue: true },
+      }),
+      this.prisma.payment.findMany({
+        where: { status: { in: ['SUBMITTED', 'UNDER_VERIFICATION'] } },
+        include: { tenant: true, invoice: true },
+        orderBy: { submittedAt: 'asc' },
+        take: 20,
+      }),
+      this.prisma.invoice.findMany({
+        where: { status: 'OVERDUE' },
+        include: { tenant: true },
+        orderBy: { dueDate: 'asc' },
+        take: 20,
+      }),
+      this.getTrend(),
+    ]);
+
+    const totals = statusGroups.reduce(
+      (acc, g) => {
+        acc.billed += Number(g._sum.totalAmount ?? 0);
+        acc.collected += Number(g._sum.amountPaid ?? 0);
+        acc.outstanding += Number(g._sum.balanceDue ?? 0);
+        acc.invoiceCount += g._count._all;
+        return acc;
+      },
+      { billed: 0, collected: 0, outstanding: 0, invoiceCount: 0 },
+    );
+
+    return {
+      period: resolvedPeriod,
+      totals,
+      statusBreakdown: statusGroups.map((g) => ({
+        status: g.status,
+        count: g._count._all,
+        totalAmount: Number(g._sum.totalAmount ?? 0),
+      })),
+      paymentsAwaitingVerification: paymentsAwaiting.map((p) => ({
+        id: p.id,
+        school: p.tenant?.name ?? '—',
+        invoiceNumber: p.invoice?.invoiceNumber ?? '—',
+        amountSubmitted: Number(p.amountSubmitted),
+        transactionRef: p.transactionRef,
+        status: p.status,
+        submittedAt: p.submittedAt,
+      })),
+      overdueInvoices: overdueInvoices.map((i) => ({
+        id: i.id,
+        school: i.tenant?.name ?? '—',
+        invoiceNumber: i.invoiceNumber,
+        dueDate: i.dueDate,
+        totalAmount: Number(i.totalAmount),
+        balanceDue: Number(i.balanceDue),
+      })),
+      trend,
+    };
+  }
+
+  private async resolveLatestPeriod() {
+    const latest = await this.prisma.invoice.findFirst({
+      orderBy: { billingPeriod: 'desc' },
+      select: { billingPeriod: true },
+    });
+    if (latest) return latest.billingPeriod;
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  }
+
+  private async getTrend() {
+    const periods = await this.prisma.invoice.findMany({
+      distinct: ['billingPeriod'],
+      select: { billingPeriod: true },
+      orderBy: { billingPeriod: 'desc' },
+      take: 6,
+    });
+    const periodList = periods.map((p) => p.billingPeriod).sort();
+    if (periodList.length === 0) return [];
+
+    const groups = await this.prisma.invoice.groupBy({
+      by: ['billingPeriod'],
+      where: { billingPeriod: { in: periodList } },
+      _sum: { totalAmount: true, amountPaid: true },
+    });
+    const byPeriod = new Map(groups.map((g) => [g.billingPeriod, g]));
+
+    return periodList.map((p) => ({
+      period: p,
+      billed: Number(byPeriod.get(p)?._sum.totalAmount ?? 0),
+      collected: Number(byPeriod.get(p)?._sum.amountPaid ?? 0),
+    }));
+  }
+}

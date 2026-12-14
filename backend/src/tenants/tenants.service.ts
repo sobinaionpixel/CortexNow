@@ -1,0 +1,359 @@
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import type { TenantStatus } from '@prisma/client';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AuditLogService } from '../common/audit-log.service.js';
+
+interface ContactInput {
+  name: string;
+  email: string;
+  phone?: string;
+  designation?: string;
+  isPrimary?: boolean;
+  receivesInvoices?: boolean;
+  receivesReceipts?: boolean;
+}
+
+interface SchoolInput {
+  code: string;
+  name: string;
+  legalName?: string;
+  addressLine1?: string;
+  addressLine2?: string;
+  city?: string;
+  state?: string;
+  stateCode?: string;
+  postalCode?: string;
+  gstin?: string;
+  pan?: string;
+  cortexReference?: string;
+  notes?: string;
+  contacts: ContactInput[];
+}
+
+const VALID_STATUSES: TenantStatus[] = ['ACTIVE', 'SUSPENDED', 'CLOSED'];
+
+function blank(value?: string | null) {
+  return value && value.trim() !== '' ? value.trim() : null;
+}
+
+@Injectable()
+export class TenantsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly auditLog: AuditLogService,
+  ) {}
+
+  async list() {
+    const tenants = await this.prisma.tenant.findMany({
+      orderBy: { name: 'asc' },
+      include: {
+        contacts: { where: { isPrimary: true, isActive: true }, take: 1 },
+        subscriptions: {
+          where: { status: 'ACTIVE' },
+          include: { plan: true },
+          take: 1,
+          orderBy: { createdAt: 'desc' },
+        },
+        invoices: { select: { balanceDue: true } },
+      },
+    });
+
+    return tenants.map((tenant) => ({
+      id: tenant.id,
+      code: tenant.code,
+      name: tenant.name,
+      status: tenant.status,
+      city: tenant.city,
+      state: tenant.state,
+      gstin: tenant.gstin,
+      primaryContact: tenant.contacts[0]
+        ? {
+            name: tenant.contacts[0].name,
+            email: tenant.contacts[0].email,
+            phone: tenant.contacts[0].phone,
+          }
+        : null,
+      activeSubscription: tenant.subscriptions[0]
+        ? {
+            planName: tenant.subscriptions[0].plan.name,
+            studentCount: tenant.subscriptions[0].currentStudentCount,
+            ratePerStudent: tenant.subscriptions[0].ratePerStudent,
+          }
+        : null,
+      outstandingBalance: tenant.invoices.reduce((sum, inv) => sum + Number(inv.balanceDue), 0),
+      createdAt: tenant.createdAt,
+    }));
+  }
+
+  async getById(id: string) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      include: {
+        contacts: { orderBy: [{ isPrimary: 'desc' }, { createdAt: 'asc' }] },
+        subscriptions: { include: { plan: true }, orderBy: { createdAt: 'desc' } },
+        invoices: { orderBy: { periodStart: 'desc' } },
+        payments: { orderBy: { submittedAt: 'desc' } },
+      },
+    });
+    if (!tenant) throw new NotFoundException('School not found.');
+
+    return {
+      id: tenant.id,
+      billingAccountId: tenant.billingAccountId,
+      code: tenant.code,
+      name: tenant.name,
+      legalName: tenant.legalName,
+      status: tenant.status,
+      addressLine1: tenant.addressLine1,
+      addressLine2: tenant.addressLine2,
+      city: tenant.city,
+      state: tenant.state,
+      stateCode: tenant.stateCode,
+      postalCode: tenant.postalCode,
+      gstin: tenant.gstin,
+      pan: tenant.pan,
+      cortexReference: tenant.cortexReference,
+      notes: tenant.notes,
+      createdAt: tenant.createdAt,
+      contacts: tenant.contacts.map((contact) => ({
+        id: contact.id,
+        name: contact.name,
+        email: contact.email,
+        phone: contact.phone,
+        designation: contact.designation,
+        isPrimary: contact.isPrimary,
+        receivesInvoices: contact.receivesInvoices,
+        receivesReceipts: contact.receivesReceipts,
+      })),
+      subscriptions: tenant.subscriptions.map((sub) => ({
+        id: sub.id,
+        planName: sub.plan.name,
+        billingCycle: sub.billingCycle,
+        agreementStart: sub.agreementStart,
+        agreementEnd: sub.agreementEnd,
+        agreedStudentCount: sub.agreedStudentCount,
+        currentStudentCount: sub.currentStudentCount,
+        ratePerStudent: sub.ratePerStudent,
+        status: sub.status,
+      })),
+      invoices: tenant.invoices.map((invoice) => ({
+        id: invoice.id,
+        invoiceNumber: invoice.invoiceNumber,
+        billingPeriod: invoice.billingPeriod,
+        status: invoice.status,
+        totalAmount: invoice.totalAmount,
+        amountPaid: invoice.amountPaid,
+        balanceDue: invoice.balanceDue,
+        issueDate: invoice.issueDate,
+        dueDate: invoice.dueDate,
+      })),
+      payments: tenant.payments.map((payment) => ({
+        id: payment.id,
+        status: payment.status,
+        amountSubmitted: payment.amountSubmitted,
+        amountVerified: payment.amountVerified,
+        paymentDate: payment.paymentDate,
+        transactionRef: payment.transactionRef,
+      })),
+    };
+  }
+
+  async create(input: SchoolInput, adminId?: string) {
+    this.validate(input);
+
+    const existing = await this.prisma.tenant.findUnique({ where: { code: input.code } });
+    if (existing) throw new BadRequestException('A school with this code already exists.');
+
+    const tenant = await this.prisma.$transaction(async (tx) => {
+      const billingAccount = await tx.billingAccount.create({
+        data: {
+          code: input.code,
+          accountType: 'SINGLE_SCHOOL',
+          name: input.name,
+          legalName: blank(input.legalName),
+          billingMode: 'PER_SCHOOL',
+          addressLine1: blank(input.addressLine1),
+          addressLine2: blank(input.addressLine2),
+          city: blank(input.city),
+          state: blank(input.state),
+          stateCode: blank(input.stateCode),
+          postalCode: blank(input.postalCode),
+          gstin: blank(input.gstin),
+          pan: blank(input.pan),
+          cortexReference: blank(input.cortexReference),
+        },
+      });
+
+      const createdTenant = await tx.tenant.create({
+        data: {
+          billingAccountId: billingAccount.id,
+          code: input.code,
+          name: input.name,
+          legalName: blank(input.legalName),
+          addressLine1: blank(input.addressLine1),
+          addressLine2: blank(input.addressLine2),
+          city: blank(input.city),
+          state: blank(input.state),
+          stateCode: blank(input.stateCode),
+          postalCode: blank(input.postalCode),
+          gstin: blank(input.gstin),
+          pan: blank(input.pan),
+          cortexReference: blank(input.cortexReference),
+          notes: blank(input.notes),
+        },
+      });
+
+      await tx.tenantContact.createMany({
+        data: input.contacts.map((contact) => ({
+          billingAccountId: billingAccount.id,
+          tenantId: createdTenant.id,
+          name: contact.name,
+          email: contact.email,
+          phone: blank(contact.phone),
+          designation: blank(contact.designation),
+          isPrimary: contact.isPrimary ?? false,
+          receivesInvoices: contact.receivesInvoices ?? true,
+          receivesReceipts: contact.receivesReceipts ?? true,
+        })),
+      });
+
+      return createdTenant;
+    });
+
+    if (adminId) {
+      await this.auditLog.record({
+        actorId: adminId,
+        action: 'SCHOOL_CREATED',
+        entityType: 'Tenant',
+        entityId: tenant.id,
+        tenantId: tenant.id,
+        after: { code: input.code, name: input.name },
+      });
+    }
+
+    return this.getById(tenant.id);
+  }
+
+  async update(id: string, input: SchoolInput, adminId?: string) {
+    this.validate(input);
+
+    const tenant = await this.prisma.tenant.findUnique({ where: { id } });
+    if (!tenant) throw new NotFoundException('School not found.');
+
+    if (input.code !== tenant.code) {
+      const codeTaken = await this.prisma.tenant.findUnique({ where: { code: input.code } });
+      if (codeTaken) throw new BadRequestException('A school with this code already exists.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.tenant.update({
+        where: { id },
+        data: {
+          code: input.code,
+          name: input.name,
+          legalName: blank(input.legalName),
+          addressLine1: blank(input.addressLine1),
+          addressLine2: blank(input.addressLine2),
+          city: blank(input.city),
+          state: blank(input.state),
+          stateCode: blank(input.stateCode),
+          postalCode: blank(input.postalCode),
+          gstin: blank(input.gstin),
+          pan: blank(input.pan),
+          cortexReference: blank(input.cortexReference),
+          notes: blank(input.notes),
+        },
+      });
+
+      await tx.billingAccount.update({
+        where: { id: tenant.billingAccountId },
+        data: {
+          name: input.name,
+          legalName: blank(input.legalName),
+          addressLine1: blank(input.addressLine1),
+          addressLine2: blank(input.addressLine2),
+          city: blank(input.city),
+          state: blank(input.state),
+          stateCode: blank(input.stateCode),
+          postalCode: blank(input.postalCode),
+          gstin: blank(input.gstin),
+          pan: blank(input.pan),
+          cortexReference: blank(input.cortexReference),
+        },
+      });
+
+      await tx.tenantContact.deleteMany({ where: { tenantId: id } });
+      await tx.tenantContact.createMany({
+        data: input.contacts.map((contact) => ({
+          billingAccountId: tenant.billingAccountId,
+          tenantId: id,
+          name: contact.name,
+          email: contact.email,
+          phone: blank(contact.phone),
+          designation: blank(contact.designation),
+          isPrimary: contact.isPrimary ?? false,
+          receivesInvoices: contact.receivesInvoices ?? true,
+          receivesReceipts: contact.receivesReceipts ?? true,
+        })),
+      });
+    });
+
+    if (adminId) {
+      await this.auditLog.record({
+        actorId: adminId,
+        action: 'SCHOOL_UPDATED',
+        entityType: 'Tenant',
+        entityId: id,
+        tenantId: id,
+        before: { code: tenant.code, name: tenant.name },
+        after: { code: input.code, name: input.name },
+      });
+    }
+
+    return this.getById(id);
+  }
+
+  async updateStatus(id: string, status: string, adminId?: string) {
+    if (!VALID_STATUSES.includes(status as TenantStatus)) {
+      throw new BadRequestException('Status must be ACTIVE, SUSPENDED or CLOSED.');
+    }
+
+    const tenant = await this.prisma.tenant.findUnique({ where: { id } });
+    if (!tenant) throw new NotFoundException('School not found.');
+
+    await this.prisma.$transaction([
+      this.prisma.tenant.update({ where: { id }, data: { status: status as TenantStatus } }),
+      this.prisma.billingAccount.update({
+        where: { id: tenant.billingAccountId },
+        data: { status: status as TenantStatus },
+      }),
+    ]);
+
+    if (adminId) {
+      await this.auditLog.record({
+        actorId: adminId,
+        action: 'SCHOOL_STATUS_CHANGED',
+        entityType: 'Tenant',
+        entityId: id,
+        tenantId: id,
+        before: { status: tenant.status },
+        after: { status },
+      });
+    }
+
+    return this.getById(id);
+  }
+
+  private validate(input: SchoolInput) {
+    if (!input.code?.trim()) throw new BadRequestException('School code is required.');
+    if (!input.name?.trim()) throw new BadRequestException('School name is required.');
+    if (!Array.isArray(input.contacts) || input.contacts.length === 0) {
+      throw new BadRequestException('At least one contact is required.');
+    }
+    for (const contact of input.contacts) {
+      if (!contact.name?.trim() || !contact.email?.trim()) {
+        throw new BadRequestException('Each contact needs a name and email.');
+      }
+    }
+  }
+}
