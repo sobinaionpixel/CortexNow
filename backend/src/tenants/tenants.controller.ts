@@ -12,6 +12,11 @@ export class TenantsController {
     return this.tenants.list();
   }
 
+  @Get('overview')
+  overview() {
+    return this.tenants.getOverview();
+  }
+
   @Get(':id')
   getById(@Param('id') id: string) {
     return this.tenants.getById(id);

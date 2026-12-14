@@ -12,10 +12,16 @@ export interface ContactFormData {
   receivesReceipts: boolean;
 }
 
+export interface CategoryOption {
+  id: string;
+  name: string;
+}
+
 export interface SchoolFormData {
   code: string;
   name: string;
   legalName: string;
+  customerCategoryId: string;
   addressLine1: string;
   addressLine2: string;
   city: string;
@@ -43,6 +49,7 @@ export const EMPTY_SCHOOL: SchoolFormData = {
   code: "",
   name: "",
   legalName: "",
+  customerCategoryId: "",
   addressLine1: "",
   addressLine2: "",
   city: "",
@@ -61,15 +68,20 @@ export function SchoolForm({
   submitLabel,
   onSubmit,
   onCancel,
+  categories = [],
 }: {
   initial?: SchoolFormData;
   submitLabel: string;
   onSubmit: (data: SchoolFormData) => Promise<void>;
   onCancel?: () => void;
+  categories?: CategoryOption[];
 }) {
   const [form, setForm] = useState<SchoolFormData>(initial ?? EMPTY_SCHOOL);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const selectedCategoryName = categories.find((c) => c.id === form.customerCategoryId)?.name;
+  const noun = selectedCategoryName && selectedCategoryName !== "Education" ? "Customer" : "School";
 
   function setField<K extends keyof SchoolFormData>(key: K, value: SchoolFormData[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -101,8 +113,12 @@ export function SchoolForm({
     e.preventDefault();
     setError(null);
 
+    if (!form.customerCategoryId) {
+      setError("Choose a customer type.");
+      return;
+    }
     if (!form.code.trim() || !form.name.trim()) {
-      setError("School code and name are required.");
+      setError(`${noun} code and name are required.`);
       return;
     }
     if (form.contacts.length === 0 || form.contacts.some((c) => !c.name.trim() || !c.email.trim())) {
@@ -114,7 +130,7 @@ export function SchoolForm({
     try {
       await onSubmit(form);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not save the school.");
+      setError(err instanceof Error ? err.message : `Could not save the ${noun.toLowerCase()}.`);
     } finally {
       setSaving(false);
     }
@@ -125,10 +141,33 @@ export function SchoolForm({
       {error && <p className="rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
 
       <section className="rounded-xl border border-zinc-200 bg-white p-5">
-        <h2 className="text-sm font-semibold text-zinc-700">School details</h2>
+        <h2 className="text-sm font-semibold text-zinc-700">Customer type</h2>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="School code" value={form.code} onChange={(v) => setField("code", v)} required />
-          <Field label="School name" value={form.name} onChange={(v) => setField("name", v)} required />
+          <label className="block text-sm">
+            <span className="text-zinc-600">
+              Customer type<span className="text-red-500"> *</span>
+            </span>
+            <select
+              value={form.customerCategoryId}
+              onChange={(e) => setField("customerCategoryId", e.target.value)}
+              className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+            >
+              <option value="">Select a customer type…</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+      </section>
+
+      <section className="rounded-xl border border-zinc-200 bg-white p-5">
+        <h2 className="text-sm font-semibold text-zinc-700">{noun} details</h2>
+        <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Field label={`${noun} code`} value={form.code} onChange={(v) => setField("code", v)} required />
+          <Field label={`${noun} name`} value={form.name} onChange={(v) => setField("name", v)} required />
           <Field label="Legal name" value={form.legalName} onChange={(v) => setField("legalName", v)} />
           <Field
             label="Bank / payment reference"

@@ -27,6 +27,7 @@ interface SchoolInput {
   pan?: string;
   cortexReference?: string;
   notes?: string;
+  customerCategoryId?: string | null;
   contacts: ContactInput[];
 }
 
@@ -55,6 +56,7 @@ export class TenantsService {
           orderBy: { createdAt: 'desc' },
         },
         invoices: { select: { balanceDue: true } },
+        customerCategory: true,
       },
     });
 
@@ -66,6 +68,9 @@ export class TenantsService {
       city: tenant.city,
       state: tenant.state,
       gstin: tenant.gstin,
+      customerCategory: tenant.customerCategory
+        ? { id: tenant.customerCategory.id, name: tenant.customerCategory.name }
+        : null,
       primaryContact: tenant.contacts[0]
         ? {
             name: tenant.contacts[0].name,
@@ -85,6 +90,21 @@ export class TenantsService {
     }));
   }
 
+  async getOverview() {
+    const startOfMonth = new Date();
+    startOfMonth.setUTCDate(1);
+    startOfMonth.setUTCHours(0, 0, 0, 0);
+
+    const [total, active, inactive, newThisMonth] = await Promise.all([
+      this.prisma.tenant.count(),
+      this.prisma.tenant.count({ where: { status: 'ACTIVE' } }),
+      this.prisma.tenant.count({ where: { status: { in: ['SUSPENDED', 'CLOSED'] } } }),
+      this.prisma.tenant.count({ where: { createdAt: { gte: startOfMonth } } }),
+    ]);
+
+    return { total, active, inactive, newThisMonth };
+  }
+
   async getById(id: string) {
     const tenant = await this.prisma.tenant.findUnique({
       where: { id },
@@ -93,6 +113,7 @@ export class TenantsService {
         subscriptions: { include: { plan: true }, orderBy: { createdAt: 'desc' } },
         invoices: { orderBy: { periodStart: 'desc' } },
         payments: { orderBy: { submittedAt: 'desc' } },
+        customerCategory: true,
       },
     });
     if (!tenant) throw new NotFoundException('School not found.');
@@ -114,6 +135,9 @@ export class TenantsService {
       pan: tenant.pan,
       cortexReference: tenant.cortexReference,
       notes: tenant.notes,
+      customerCategory: tenant.customerCategory
+        ? { id: tenant.customerCategory.id, name: tenant.customerCategory.name }
+        : null,
       createdAt: tenant.createdAt,
       contacts: tenant.contacts.map((contact) => ({
         id: contact.id,
@@ -200,6 +224,7 @@ export class TenantsService {
           pan: blank(input.pan),
           cortexReference: blank(input.cortexReference),
           notes: blank(input.notes),
+          customerCategoryId: input.customerCategoryId || null,
         },
       });
 
@@ -262,6 +287,7 @@ export class TenantsService {
           pan: blank(input.pan),
           cortexReference: blank(input.cortexReference),
           notes: blank(input.notes),
+          customerCategoryId: input.customerCategoryId || null,
         },
       });
 
