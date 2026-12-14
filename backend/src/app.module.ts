@@ -9,6 +9,7 @@ import { CommonModule } from './common/common.module.js';
 import { AuthModule } from './auth/auth.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
 import { TenantsModule } from './tenants/tenants.module.js';
+import { CustomerCategoriesModule } from './customer-categories/customer-categories.module.js';
 import { SubscriptionsModule } from './subscriptions/subscriptions.module.js';
 import { BillingPlansModule } from './billing-plans/billing-plans.module.js';
 import { InvoicesModule } from './invoices/invoices.module.js';
@@ -46,6 +47,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     AuthModule,
     DashboardModule,
     TenantsModule,
+    CustomerCategoriesModule,
     SubscriptionsModule,
     BillingPlansModule,
     InvoicesModule,

@@ -45,4 +45,13 @@ export class BillingRatesController {
   create(@Body() body: Parameters<BillingRatesService['create']>[0], @CurrentUser() user: AuthUser) {
     return this.rates.create(body, user.id);
   }
+
+  @Patch(':id')
+  update(
+    @Param('id') id: string,
+    @Body() body: Parameters<BillingRatesService['update']>[1],
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.rates.update(id, body, user.id);
+  }
 }

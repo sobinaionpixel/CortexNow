@@ -7,7 +7,7 @@ import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable } from "@/components/ui/DataTable";
 import { BackButton } from "@/components/ui/BackButton";
-import { SchoolForm, type SchoolFormData } from "@/components/schools/SchoolForm";
+import { SchoolForm, type SchoolFormData, type CategoryOption } from "@/components/schools/SchoolForm";
 
 interface PlanOption {
   id: string;
@@ -76,6 +76,7 @@ interface SchoolDetail {
   pan: string | null;
   cortexReference: string | null;
   notes: string | null;
+  customerCategory: { id: string; name: string } | null;
   createdAt: string;
   contacts: Contact[];
   subscriptions: SubscriptionRow[];
@@ -113,6 +114,7 @@ function toFormData(school: SchoolDetail): SchoolFormData {
     pan: school.pan ?? "",
     cortexReference: school.cortexReference ?? "",
     notes: school.notes ?? "",
+    customerCategoryId: school.customerCategory?.id ?? "",
     contacts: school.contacts.map((c) => ({
       name: c.name,
       email: c.email,
@@ -134,6 +136,7 @@ export default function SchoolDetailPage() {
   const [statusSaving, setStatusSaving] = useState(false);
 
   const [plans, setPlans] = useState<PlanOption[]>([]);
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [showSubForm, setShowSubForm] = useState(false);
   const [planId, setPlanId] = useState("");
   const [agreedStudentCount, setAgreedStudentCount] = useState("");
@@ -159,6 +162,7 @@ export default function SchoolDetailPage() {
   useEffect(() => {
     load();
     apiFetch<PlanOption[]>("/plans").then(setPlans).catch(() => {});
+    apiFetch<CategoryOption[]>("/customer-categories").then(setCategories).catch(() => {});
   }, [load]);
 
   function selectPlan(value: string) {
@@ -177,7 +181,7 @@ export default function SchoolDetailPage() {
     }
     const count = Number(agreedStudentCount);
     if (!Number.isInteger(count) || count <= 0) {
-      setSubError("Agreed student count must be a whole number greater than zero.");
+      setSubError("Agreed count must be a whole number greater than zero.");
       return;
     }
     if (!agreementStart || !agreementEnd) {
@@ -251,6 +255,7 @@ export default function SchoolDetailPage() {
         <div className="mt-6">
           <SchoolForm
             initial={toFormData(school)}
+            categories={categories}
             submitLabel="Save changes"
             onSubmit={handleUpdate}
             onCancel={() => setEditing(false)}
@@ -270,6 +275,11 @@ export default function SchoolDetailPage() {
           <div className="flex items-center gap-3">
             <h1 className="text-2xl font-semibold text-zinc-900">{school.name}</h1>
             <StatusBadge status={school.status} />
+            {school.customerCategory && (
+              <span className="rounded-full bg-zinc-100 px-2 py-0.5 text-xs font-medium text-zinc-600">
+                {school.customerCategory.name}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-sm text-zinc-500">
             Code <span className="font-medium text-zinc-700">{school.code}</span>
@@ -390,7 +400,7 @@ export default function SchoolDetailPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <label className="block text-sm">
-                  <span className="text-zinc-600">Agreed student count</span>
+                  <span className="text-zinc-600">Agreed count</span>
                   <input
                     type="number"
                     min={1}
@@ -400,7 +410,7 @@ export default function SchoolDetailPage() {
                   />
                 </label>
                 <label className="block text-sm">
-                  <span className="text-zinc-600">Rate / student (₹)</span>
+                  <span className="text-zinc-600">Rate (₹)</span>
                   <input
                     type="number"
                     min={0}
@@ -461,8 +471,8 @@ export default function SchoolDetailPage() {
               { label: "Plan", render: (r) => r.planName },
               { label: "Cycle", render: (r) => r.billingCycle },
               { label: "Agreement", render: (r) => `${formatDate(r.agreementStart)} – ${formatDate(r.agreementEnd)}` },
-              { label: "Students (agreed / current)", render: (r) => `${r.agreedStudentCount} / ${r.currentStudentCount}` },
-              { label: "Rate / student", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
+              { label: "Count (agreed / current)", render: (r) => `${r.agreedStudentCount} / ${r.currentStudentCount}` },
+              { label: "Rate", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
               { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
             ]}
           />

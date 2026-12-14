@@ -56,6 +56,7 @@ export default function RateManagementPage() {
   const [schools, setSchools] = useState<SchoolOption[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const [editingId, setEditingId] = useState<string | null>(null);
 
   const [planId, setPlanId] = useState("");
   const [scope, setScope] = useState<"PLAN_WIDE" | "SCHOOL">("PLAN_WIDE");
@@ -83,14 +84,30 @@ export default function RateManagementPage() {
     apiFetch<SchoolOption[]>("/schools").then(setSchools).catch(() => {});
   }, []);
 
-  async function handleCreate(e: FormEvent) {
+  function resetForm() {
+    setPlanId("");
+    setTenantId("");
+    setRatePerStudent("");
+    setEffectiveFrom("");
+    setScope("PLAN_WIDE");
+    setEditingId(null);
+    setFormError(null);
+  }
+
+  function startEdit(row: RateRow) {
+    setEditingId(row.id);
+    setPlanId(row.planId);
+    setScope(row.scope === "SCHOOL" ? "SCHOOL" : "PLAN_WIDE");
+    setRatePerStudent(String(row.ratePerStudent));
+    setEffectiveFrom(row.effectiveFrom.slice(0, 10));
+    setFormError(null);
+    setShowForm(true);
+  }
+
+  async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
 
-    if (!planId) {
-      setFormError("Choose a billing plan.");
-      return;
-    }
     const rate = Number(ratePerStudent);
     if (!rate || rate <= 0) {
       setFormError("Rate per student must be greater than zero.");
@@ -100,27 +117,36 @@ export default function RateManagementPage() {
       setFormError("An effective-from date is required.");
       return;
     }
-    if (scope === "SCHOOL" && !tenantId) {
-      setFormError("Choose a school for a school-specific rate.");
-      return;
-    }
 
     setSaving(true);
     try {
-      await apiFetch("/billing-rates", {
-        method: "POST",
-        body: JSON.stringify({
-          planId,
-          tenantId: scope === "SCHOOL" ? tenantId : undefined,
-          ratePerStudent: rate,
-          effectiveFrom,
-        }),
-      });
-      setPlanId("");
-      setTenantId("");
-      setRatePerStudent("");
-      setEffectiveFrom("");
-      setScope("PLAN_WIDE");
+      if (editingId) {
+        await apiFetch(`/billing-rates/${editingId}`, {
+          method: "PATCH",
+          body: JSON.stringify({ ratePerStudent: rate, effectiveFrom }),
+        });
+      } else {
+        if (!planId) {
+          setFormError("Choose a billing plan.");
+          setSaving(false);
+          return;
+        }
+        if (scope === "SCHOOL" && !tenantId) {
+          setFormError("Choose a school for a school-specific rate.");
+          setSaving(false);
+          return;
+        }
+        await apiFetch("/billing-rates", {
+          method: "POST",
+          body: JSON.stringify({
+            planId,
+            tenantId: scope === "SCHOOL" ? tenantId : undefined,
+            ratePerStudent: rate,
+            effectiveFrom,
+          }),
+        });
+      }
+      resetForm();
       setShowForm(false);
       load();
     } catch (err) {
@@ -147,7 +173,15 @@ export default function RateManagementPage() {
             Upcoming changes
           </Link>
           <button
-            onClick={() => setShowForm((v) => !v)}
+            onClick={() => {
+              if (showForm) {
+                resetForm();
+                setShowForm(false);
+              } else {
+                resetForm();
+                setShowForm(true);
+              }
+            }}
             className="flex items-center gap-1.5 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
           >
             <Plus className="h-4 w-4" />
@@ -160,56 +194,69 @@ export default function RateManagementPage() {
 
       {showForm && (
         <div className="mt-6">
-          <Card title="New rate">
-            <form onSubmit={handleCreate} className="space-y-4">
+          <Card title={editingId ? "Edit rate" : "New rate"}>
+            <form onSubmit={handleSubmit} className="space-y-4">
               {formError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
 
-              <label className="block text-sm">
-                <span className="text-zinc-600">Billing plan</span>
-                <select
-                  value={planId}
-                  onChange={(e) => setPlanId(e.target.value)}
-                  className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
-                >
-                  <option value="">Select a plan…</option>
-                  {plans.map((plan) => (
-                    <option key={plan.id} value={plan.id}>
-                      {plan.name}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <fieldset className="text-sm">
-                <legend className="text-zinc-600">Scope</legend>
-                <div className="mt-1 flex gap-4">
-                  <label className="flex items-center gap-1.5">
-                    <input type="radio" checked={scope === "PLAN_WIDE"} onChange={() => setScope("PLAN_WIDE")} />
-                    All schools on this plan
+              {editingId ? (
+                <p className="text-sm text-zinc-600">
+                  Plan: <span className="font-medium text-zinc-900">{plans.find((p) => p.id === planId)?.name ?? "—"}</span>
+                  {" · "}
+                  Scope:{" "}
+                  <span className="font-medium text-zinc-900">
+                    {scope === "SCHOOL" ? (schools.find((s) => s.id === tenantId)?.name ?? "This school") : "All schools on this plan"}
+                  </span>
+                </p>
+              ) : (
+                <>
+                  <label className="block text-sm">
+                    <span className="text-zinc-600">Billing plan</span>
+                    <select
+                      value={planId}
+                      onChange={(e) => setPlanId(e.target.value)}
+                      className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                    >
+                      <option value="">Select a plan…</option>
+                      {plans.map((plan) => (
+                        <option key={plan.id} value={plan.id}>
+                          {plan.name}
+                        </option>
+                      ))}
+                    </select>
                   </label>
-                  <label className="flex items-center gap-1.5">
-                    <input type="radio" checked={scope === "SCHOOL"} onChange={() => setScope("SCHOOL")} />
-                    One school (negotiated rate)
-                  </label>
-                </div>
-              </fieldset>
 
-              {scope === "SCHOOL" && (
-                <label className="block text-sm">
-                  <span className="text-zinc-600">School</span>
-                  <select
-                    value={tenantId}
-                    onChange={(e) => setTenantId(e.target.value)}
-                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
-                  >
-                    <option value="">Select a school…</option>
-                    {schools.map((school) => (
-                      <option key={school.id} value={school.id}>
-                        {school.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                  <fieldset className="text-sm">
+                    <legend className="text-zinc-600">Scope</legend>
+                    <div className="mt-1 flex gap-4">
+                      <label className="flex items-center gap-1.5">
+                        <input type="radio" checked={scope === "PLAN_WIDE"} onChange={() => setScope("PLAN_WIDE")} />
+                        All schools on this plan
+                      </label>
+                      <label className="flex items-center gap-1.5">
+                        <input type="radio" checked={scope === "SCHOOL"} onChange={() => setScope("SCHOOL")} />
+                        One school (negotiated rate)
+                      </label>
+                    </div>
+                  </fieldset>
+
+                  {scope === "SCHOOL" && (
+                    <label className="block text-sm">
+                      <span className="text-zinc-600">School</span>
+                      <select
+                        value={tenantId}
+                        onChange={(e) => setTenantId(e.target.value)}
+                        className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                      >
+                        <option value="">Select a school…</option>
+                        {schools.map((school) => (
+                          <option key={school.id} value={school.id}>
+                            {school.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                </>
               )}
 
               <div className="grid grid-cols-2 gap-4">
@@ -235,13 +282,27 @@ export default function RateManagementPage() {
                 </label>
               </div>
 
-              <button
-                type="submit"
-                disabled={saving}
-                className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
-              >
-                {saving ? "Saving…" : "Add rate"}
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
+                >
+                  {saving ? "Saving…" : editingId ? "Save changes" : "Add rate"}
+                </button>
+                {editingId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      resetForm();
+                      setShowForm(false);
+                    }}
+                    className="text-sm font-medium text-zinc-500 hover:text-zinc-900"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
           </Card>
         </div>
@@ -276,6 +337,18 @@ export default function RateManagementPage() {
                       {r.status}
                     </span>
                   ),
+                },
+                {
+                  label: "",
+                  render: (r) => (
+                    <button
+                      onClick={() => startEdit(r)}
+                      className="text-xs font-medium text-zinc-500 hover:text-zinc-900 hover:underline"
+                    >
+                      Edit
+                    </button>
+                  ),
+                  align: "right",
                 },
               ]}
             />

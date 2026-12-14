@@ -110,4 +110,66 @@ export class BillingRatesService {
       return rate;
     });
   }
+
+  async update(
+    id: string,
+    input: { ratePerStudent?: number; effectiveFrom?: string; effectiveTo?: string | null },
+    adminId?: string,
+  ) {
+    const existing = await this.prisma.billingRate.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Rate not found.');
+
+    const data: { ratePerStudent?: number; effectiveFrom?: Date; effectiveTo?: Date | null } = {};
+
+    if (input.ratePerStudent !== undefined) {
+      if (!input.ratePerStudent || Number(input.ratePerStudent) <= 0) {
+        throw new BadRequestException('Rate per student must be greater than zero.');
+      }
+      data.ratePerStudent = input.ratePerStudent;
+    }
+
+    if (input.effectiveFrom !== undefined) {
+      const effectiveFrom = new Date(input.effectiveFrom);
+      if (Number.isNaN(effectiveFrom.getTime())) {
+        throw new BadRequestException('Effective-from date is invalid.');
+      }
+      data.effectiveFrom = effectiveFrom;
+    }
+
+    if (input.effectiveTo !== undefined) {
+      if (input.effectiveTo === null) {
+        data.effectiveTo = null;
+      } else {
+        const effectiveTo = new Date(input.effectiveTo);
+        if (Number.isNaN(effectiveTo.getTime())) {
+          throw new BadRequestException('Effective-to date is invalid.');
+        }
+        data.effectiveTo = effectiveTo;
+      }
+    }
+
+    const updated = await this.prisma.billingRate.update({ where: { id }, data });
+
+    if (adminId) {
+      await this.auditLog.record({
+        actorId: adminId,
+        action: 'PRICING_UPDATED',
+        entityType: 'BillingRate',
+        entityId: id,
+        tenantId: existing.tenantId,
+        before: {
+          ratePerStudent: existing.ratePerStudent,
+          effectiveFrom: existing.effectiveFrom,
+          effectiveTo: existing.effectiveTo,
+        },
+        after: {
+          ratePerStudent: updated.ratePerStudent,
+          effectiveFrom: updated.effectiveFrom,
+          effectiveTo: updated.effectiveTo,
+        },
+      });
+    }
+
+    return updated;
+  }
 }

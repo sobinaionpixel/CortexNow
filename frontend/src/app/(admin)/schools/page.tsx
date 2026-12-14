@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
@@ -15,9 +15,22 @@ interface SchoolListItem {
   status: string;
   city: string | null;
   state: string | null;
+  customerCategory: { id: string; name: string } | null;
   primaryContact: { name: string; email: string; phone: string | null } | null;
   activeSubscription: { planName: string; studentCount: number; ratePerStudent: number } | null;
   outstandingBalance: number;
+}
+
+interface CategoryOption {
+  id: string;
+  name: string;
+}
+
+interface Overview {
+  total: number;
+  active: number;
+  inactive: number;
+  newThisMonth: number;
 }
 
 function formatCurrency(amount: number) {
@@ -28,9 +41,21 @@ function formatCurrency(amount: number) {
   }).format(amount);
 }
 
+function StatTile({ label, value }: { label: string; value: number }) {
+  return (
+    <div className="rounded-xl border border-zinc-200 bg-white p-4">
+      <p className="text-xs font-medium text-zinc-500">{label}</p>
+      <p className="mt-1 text-2xl font-semibold text-zinc-900">{value}</p>
+    </div>
+  );
+}
+
 export default function SchoolsPage() {
   const router = useRouter();
   const [schools, setSchools] = useState<SchoolListItem[] | null>(null);
+  const [categories, setCategories] = useState<CategoryOption[]>([]);
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [categoryFilter, setCategoryFilter] = useState("");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -41,39 +66,71 @@ export default function SchoolsPage() {
           router.push("/login");
           return;
         }
-        setError(err instanceof ApiError ? err.message : "Could not load schools.");
+        setError(err instanceof ApiError ? err.message : "Could not load customers.");
       });
+    apiFetch<CategoryOption[]>("/customer-categories").then(setCategories).catch(() => {});
+    apiFetch<Overview>("/schools/overview").then(setOverview).catch(() => {});
   }, [router]);
+
+  const filtered = useMemo(() => {
+    if (!schools) return schools;
+    if (!categoryFilter) return schools;
+    return schools.filter((s) => s.customerCategory?.id === categoryFilter);
+  }, [schools, categoryFilter]);
 
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Schools</h1>
-          <p className="mt-1 text-sm text-zinc-500">Every school registered as a CortexNow customer.</p>
+          <h1 className="text-2xl font-semibold text-zinc-900">All Customers</h1>
+          <p className="mt-1 text-sm text-zinc-500">Every customer registered with CortexNow, across all industries.</p>
         </div>
         <Link
           href="/schools/new"
           className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
         >
-          + Add school
+          + Add customer
         </Link>
       </header>
 
+      {overview && (
+        <div className="mt-6 grid grid-cols-2 gap-4 sm:grid-cols-4">
+          <StatTile label="Total customers" value={overview.total} />
+          <StatTile label="Active" value={overview.active} />
+          <StatTile label="Inactive" value={overview.inactive} />
+          <StatTile label="New this month" value={overview.newThisMonth} />
+        </div>
+      )}
+
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
+      <div className="mt-6 flex items-center gap-3">
+        <select
+          value={categoryFilter}
+          onChange={(e) => setCategoryFilter(e.target.value)}
+          className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700"
+        >
+          <option value="">All categories</option>
+          {categories.map((c) => (
+            <option key={c.id} value={c.id}>
+              {c.name}
+            </option>
+          ))}
+        </select>
+      </div>
+
       <div className="mt-6">
-        <Card title={schools ? `${schools.length} schools` : "Schools"}>
-          {schools === null ? (
+        <Card title={filtered ? `${filtered.length} customers` : "Customers"}>
+          {filtered === null ? (
             <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
           ) : (
             <DataTable
-              rows={schools}
+              rows={filtered}
               rowKey={(row) => row.id}
-              empty="No schools yet. Add the first one to get started."
+              empty="No customers yet. Add the first one to get started."
               columns={[
                 {
-                  label: "School",
+                  label: "Customer",
                   render: (r) => (
                     <Link href={`/schools/${r.id}`} className="font-medium text-zinc-900 hover:underline">
                       {r.name}
@@ -81,6 +138,7 @@ export default function SchoolsPage() {
                   ),
                 },
                 { label: "Code", render: (r) => r.code },
+                { label: "Category", render: (r) => r.customerCategory?.name ?? "—" },
                 { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
                 { label: "Location", render: (r) => [r.city, r.state].filter(Boolean).join(", ") || "—" },
                 {
