@@ -192,8 +192,8 @@ export function SchoolForm({
       <section className="rounded-xl border border-zinc-200 bg-white p-5">
         <h2 className="text-sm font-semibold text-zinc-700">GST & tax details</h2>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label="GSTIN" value={form.gstin} onChange={(v) => setField("gstin", v)} />
-          <Field label="PAN" value={form.pan} onChange={(v) => setField("pan", v)} />
+          <Field label="GSTIN" value={form.gstin} onChange={(v) => setField("gstin", v)} maxLength={15} />
+          <Field label="PAN" value={form.pan} onChange={(v) => setField("pan", v)} maxLength={10} />
         </div>
       </section>
 
@@ -285,11 +285,13 @@ function Field({
   value,
   onChange,
   required,
+  maxLength,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
+  maxLength?: number;
 }) {
   return (
     <label className="block text-sm">
@@ -300,6 +302,7 @@ function Field({
       <input
         value={value}
         onChange={(e) => onChange(e.target.value)}
+        maxLength={maxLength}
         className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-500 focus:outline-none"
       />
     </label>

@@ -8,10 +8,12 @@ export interface EmailTemplateDetailRow {
 export interface PaymentDetails {
   upiVpa?: string;
   bankName?: string;
+  bankBranch?: string;
   accountName?: string;
   accountNumber?: string;
   ifsc?: string;
   qrCodeDataUrl?: string;
+  payNowUrl?: string;
 }
 
 export interface EmailTemplateContext {
@@ -128,6 +130,7 @@ export function renderEmailTemplate(ctx: EmailTemplateContext): RenderedEmail {
   const bankRows: EmailTemplateDetailRow[] = pd
     ? [
         pd.bankName ? { label: 'Bank', value: pd.bankName } : null,
+        pd.bankBranch ? { label: 'Branch', value: pd.bankBranch } : null,
         pd.accountName ? { label: 'Account name', value: pd.accountName } : null,
         pd.accountNumber ? { label: 'Account number', value: pd.accountNumber } : null,
         pd.ifsc ? { label: 'IFSC', value: pd.ifsc } : null,
@@ -136,7 +139,7 @@ export function renderEmailTemplate(ctx: EmailTemplateContext): RenderedEmail {
     : [];
 
   const paymentHtml =
-    pd && (bankRows.length > 0 || pd.qrCodeDataUrl)
+    pd && (pd.payNowUrl || bankRows.length > 0 || pd.qrCodeDataUrl)
       ? `<table width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px solid #e5e7eb;border-radius:12px;margin:0 0 24px;">
            <tr>
              <td style="background-color:#ecfdf5;padding:12px 18px;border-radius:12px 12px 0 0;">
@@ -145,21 +148,37 @@ export function renderEmailTemplate(ctx: EmailTemplateContext): RenderedEmail {
            </tr>
            <tr>
              <td style="padding:16px 18px 20px;">
-               <table width="100%" cellpadding="0" cellspacing="0" border="0">
-                 <tr>
-                   ${
-                     pd.qrCodeDataUrl
-                       ? `<td style="width:140px;vertical-align:top;padding-right:16px;">
-                            <img src="${pd.qrCodeDataUrl}" alt="UPI QR code" style="width:120px;height:120px;display:block;border:1px solid #e5e7eb;border-radius:8px;" />
-                            <p style="margin:6px 0 0;font-size:11px;color:#6b7280;">Scan to pay via UPI</p>
-                          </td>`
-                       : ''
-                   }
-                   <td style="vertical-align:top;">
-                     <table width="100%" cellpadding="0" cellspacing="0" border="0">${detailRowsHtml(bankRows)}</table>
-                   </td>
-                 </tr>
-               </table>
+               ${
+                 pd.payNowUrl
+                   ? `<table width="100%" cellpadding="0" cellspacing="0" border="0">
+                        <tr>
+                          <td>
+                            <a href="${escapeHtml(pd.payNowUrl)}" target="_blank" style="display:inline-block;background-color:#059669;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:8px;">Pay Now</a>
+                            <p style="margin:10px 0 0;font-size:12px;color:#6b7280;">View the page to scan the QR code or use the bank details &mdash; only one is needed to pay.</p>
+                          </td>
+                        </tr>
+                      </table>`
+                   : `${
+                       pd.qrCodeDataUrl && bankRows.length > 0
+                         ? `<p style="margin:0 0 12px;font-size:12px;color:#6b7280;">Scan the QR code <strong>or</strong> use the bank details below &mdash; only one is needed.</p>`
+                         : ''
+                     }
+                      <table width="100%" cellpadding="0" cellspacing="0" border="0">
+                        <tr>
+                          ${
+                            pd.qrCodeDataUrl
+                              ? `<td style="width:140px;vertical-align:top;padding-right:16px;">
+                                   <img src="${pd.qrCodeDataUrl}" alt="UPI QR code" style="width:120px;height:120px;display:block;border:1px solid #e5e7eb;border-radius:8px;" />
+                                   <p style="margin:6px 0 0;font-size:11px;color:#6b7280;">Scan to pay via UPI</p>
+                                 </td>`
+                              : ''
+                          }
+                          <td style="vertical-align:top;">
+                            <table width="100%" cellpadding="0" cellspacing="0" border="0">${detailRowsHtml(bankRows)}</table>
+                          </td>
+                        </tr>
+                      </table>`
+               }
              </td>
            </tr>
          </table>`

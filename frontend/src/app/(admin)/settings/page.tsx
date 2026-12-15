@@ -21,6 +21,7 @@ interface AppSettings {
   bankAccountNumber: string;
   bankIfsc: string;
   bankName: string;
+  bankBranch: string;
   upiVpa: string;
   smtpHost: string;
   smtpPort: string;
@@ -195,6 +196,7 @@ export default function SettingsPage() {
               <Field label="IFSC" value={settings.bankIfsc} onChange={(v) => set("bankIfsc", v)} />
             </div>
             <Field label="Bank name" value={settings.bankName} onChange={(v) => set("bankName", v)} />
+            <Field label="Branch name" value={settings.bankBranch} onChange={(v) => set("bankBranch", v)} />
             <Field label="UPI VPA" value={settings.upiVpa} onChange={(v) => set("upiVpa", v)} />
 
             <div>

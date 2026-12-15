@@ -103,6 +103,7 @@ export class EmailTemplateDefinitionsService {
         ? {
             upiVpa: raw.upiVpa?.trim() || undefined,
             bankName: raw.bankName?.trim() || undefined,
+            bankBranch: raw.bankBranch?.trim() || undefined,
             accountName: raw.bankAccountName?.trim() || undefined,
             accountNumber: raw.bankAccountNumber?.trim() || undefined,
             ifsc: raw.bankIfsc?.trim() || undefined,
@@ -111,6 +112,7 @@ export class EmailTemplateDefinitionsService {
                 ? raw.qrCodeUrl.trim()
                 : `${(process.env.BACKEND_PUBLIC_URL?.trim() || 'http://localhost:3000')}${raw.qrCodeUrl.trim()}`
               : undefined,
+            payNowUrl: `${process.env.FRONTEND_URL?.trim() || 'http://localhost:3001'}/pay/{{invoiceId}}`,
           }
         : undefined;
     const hasPaymentDetails =
