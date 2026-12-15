@@ -36,10 +36,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
       </div>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex shrink-0 items-center justify-between border-b border-zinc-200 bg-white px-6 py-3 print:hidden">
-          <div className="flex items-center gap-4">
-            <BackButton />
-            <span className="text-sm text-zinc-500">Super Admin</span>
-          </div>
+          <span className="text-sm text-zinc-500">Super Admin</span>
           <div className="flex items-center gap-4">
             {user && <span className="text-sm text-zinc-700">{user.name}</span>}
             <button
@@ -50,7 +47,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
             </button>
           </div>
         </header>
-        <main className="flex-1 overflow-y-auto">{children}</main>
+        <main className="flex-1 overflow-y-auto">
+          <BackButton />
+          {children}
+        </main>
       </div>
     </div>
   );
