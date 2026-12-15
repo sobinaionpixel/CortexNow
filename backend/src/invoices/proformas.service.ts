@@ -5,6 +5,15 @@ import { NumberSequenceService } from '../common/number-sequence.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
 import { MailService } from '../emails/mail.service.js';
 import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
+import { SettingsService } from '../settings/settings.service.js';
+import {
+  MAX_MONEY,
+  isBillingPeriod,
+  isUniqueViolation,
+  optionalText,
+  positiveMoney,
+  round2,
+} from '../common/validation.js';
 
 interface GenerateProformaInput {
   tenantId: string;
@@ -44,6 +53,7 @@ export class ProformasService {
     private readonly auditLog: AuditLogService,
     private readonly mail: MailService,
     private readonly templateDefinitions: EmailTemplateDefinitionsService,
+    private readonly settings: SettingsService,
   ) {}
 
   async list() {
@@ -409,7 +419,7 @@ export class ProformasService {
     return { status: emailLog.status, toEmail: contact.email };
   }
 
-  async cancel(id: string, reason: string) {
+  async cancel(id: string, reason: unknown, adminId: string) {
     const proforma = await this.prisma.proformaInvoice.findUnique({ where: { id } });
     if (!proforma) throw new NotFoundException('Proforma not found.');
     if (proforma.status === 'CONVERTED') {
