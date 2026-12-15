@@ -18,6 +18,7 @@ export interface AppSettings {
   bankAccountNumber: string;
   bankIfsc: string;
   bankName: string;
+  bankBranch: string;
   upiVpa: string;
   smtpHost: string;
   smtpPort: string;
@@ -43,6 +44,7 @@ const DEFAULTS: AppSettings = {
   bankAccountNumber: '',
   bankIfsc: '',
   bankName: '',
+  bankBranch: '',
   upiVpa: '',
   smtpHost: '',
   smtpPort: '587',

@@ -52,7 +52,7 @@ export class MailService {
 
     const paymentDetails =
       input.type === 'REMINDER' || input.type === 'INVOICE'
-        ? await this.buildPaymentDetails(raw, input.amountDue)
+        ? await this.buildPaymentDetails(raw, input.amountDue, input.invoiceId)
         : undefined;
 
     const rendered = renderEmailTemplate({
@@ -151,9 +151,11 @@ export class MailService {
   private async buildPaymentDetails(
     raw: Awaited<ReturnType<SettingsService['getRaw']>>,
     amountDue?: number,
+    invoiceId?: string | null,
   ): Promise<import('./email-templates.js').PaymentDetails | undefined> {
     const upiVpa = raw.upiVpa?.trim() || undefined;
     const bankName = raw.bankName?.trim() || undefined;
+    const bankBranch = raw.bankBranch?.trim() || undefined;
     const accountName = raw.bankAccountName?.trim() || undefined;
     const accountNumber = raw.bankAccountNumber?.trim() || undefined;
     const ifsc = raw.bankIfsc?.trim() || undefined;
@@ -177,7 +179,11 @@ export class MailService {
       }
     }
 
-    return { upiVpa, bankName, accountName, accountNumber, ifsc, qrCodeDataUrl };
+    const payNowUrl = invoiceId
+      ? `${process.env.FRONTEND_URL?.trim() || 'http://localhost:3001'}/pay/${invoiceId}`
+      : undefined;
+
+    return { upiVpa, bankName, bankBranch, accountName, accountNumber, ifsc, qrCodeDataUrl, payNowUrl };
   }
 
   /** ZeptoMail is enabled when an API token and a from address are present in the environment. */
