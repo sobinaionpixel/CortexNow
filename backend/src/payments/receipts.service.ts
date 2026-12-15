@@ -9,7 +9,6 @@ export class ReceiptsService {
     const receipts = await this.prisma.receipt.findMany({
       include: { tenant: true, items: { include: { invoice: true } } },
       orderBy: { issuedAt: 'desc' },
-      take: 100,
     });
 
     return receipts.map((r) => ({

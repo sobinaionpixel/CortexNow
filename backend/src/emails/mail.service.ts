@@ -106,6 +106,33 @@ export class MailService {
       }
     }
 
+    const outcome = {
+      toEmail: input.toEmail,
+      subject: input.subject,
+      status,
+      providerMessageId,
+      errorMessage: errorMessage?.slice(0, 1000) ?? null,
+      sentAt: status === 'SENT' ? new Date() : null,
+    };
+
+    if (input.dedupeKey) {
+      return this.prisma.emailLog.upsert({
+        where: { dedupeKey: input.dedupeKey },
+        update: { ...outcome, attempts: { increment: 1 } },
+        create: {
+          ...outcome,
+          type: input.type,
+          tenantId: input.tenantId ?? null,
+          billingAccountId: input.billingAccountId ?? null,
+          proformaId: input.proformaId ?? null,
+          invoiceId: input.invoiceId ?? null,
+          receiptId: input.receiptId ?? null,
+          attempts: 1,
+          dedupeKey: input.dedupeKey,
+        },
+      });
+    }
+
     return this.prisma.emailLog.create({
       data: {
         type: input.type,
@@ -114,14 +141,8 @@ export class MailService {
         proformaId: input.proformaId ?? null,
         invoiceId: input.invoiceId ?? null,
         receiptId: input.receiptId ?? null,
-        toEmail: input.toEmail,
-        subject: input.subject,
-        status,
-        providerMessageId,
-        errorMessage,
+        ...outcome,
         attempts: 1,
-        dedupeKey: input.dedupeKey ?? null,
-        sentAt: status === 'SENT' ? new Date() : null,
       },
     });
   }

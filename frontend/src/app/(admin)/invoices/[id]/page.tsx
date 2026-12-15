@@ -3,11 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiDownload, apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 
 interface InvoiceItem {
   id: string;
@@ -78,6 +77,7 @@ export default function InvoiceDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [downloading, setDownloading] = useState(false);
 
   const load = useCallback(() => {
     apiFetch<InvoiceDetail>(`/invoices/${id}`)
@@ -110,6 +110,30 @@ export default function InvoiceDetailPage() {
     }
   }
 
+  async function handleDownload() {
+    setActionError(null);
+    setDownloading(true);
+    try {
+      const { blob, filename } = await apiDownload(`/invoices/${id}/pdf`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename ?? `${invoice?.invoiceNumber ?? "invoice"}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.push("/login");
+        return;
+      }
+      setActionError(err instanceof ApiError ? err.message : "Could not download this invoice PDF.");
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   if (error) {
     return (
       <div className="flex flex-1 items-center justify-center">
@@ -126,7 +150,6 @@ export default function InvoiceDetailPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">
-      <BackButton fallbackHref="/invoices" />
       <header className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-3">
@@ -138,6 +161,13 @@ export default function InvoiceDetailPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={handleDownload}
+            disabled={downloading}
+            className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+          >
+            {downloading ? "Preparing PDF..." : "Download PDF"}
+          </button>
           {invoice.balanceDue > 0 && invoice.status !== "CANCELLED" && (
             <Link
               href={`/payments/submissions?invoiceId=${invoice.id}`}
@@ -187,10 +217,19 @@ export default function InvoiceDetailPage() {
                 <span className="text-right text-zinc-700">-{formatCurrency(invoice.discountAmount)}</span>
                 <span className="text-zinc-500">Taxable amount</span>
                 <span className="text-right text-zinc-700">{formatCurrency(invoice.taxableAmount)}</span>
-                <span className="text-zinc-500">CGST + SGST</span>
-                <span className="text-right text-zinc-700">
-                  {formatCurrency(Number(invoice.cgstAmount) + Number(invoice.sgstAmount))}
-                </span>
+                {Number(invoice.igstAmount) > 0 ? (
+                  <>
+                    <span className="text-zinc-500">IGST</span>
+                    <span className="text-right text-zinc-700">{formatCurrency(invoice.igstAmount)}</span>
+                  </>
+                ) : (
+                  <>
+                    <span className="text-zinc-500">CGST + SGST</span>
+                    <span className="text-right text-zinc-700">
+                      {formatCurrency(Number(invoice.cgstAmount) + Number(invoice.sgstAmount))}
+                    </span>
+                  </>
+                )}
                 <span className="font-semibold text-zinc-900">Total</span>
                 <span className="text-right font-semibold text-zinc-900">{formatCurrency(invoice.totalAmount)}</span>
               </div>

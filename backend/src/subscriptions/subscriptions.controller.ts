@@ -14,8 +14,8 @@ export class SubscriptionsController {
   }
 
   @Post('subscriptions')
-  create(@Body() body: Parameters<SubscriptionsService['create']>[0]) {
-    return this.subscriptions.create(body);
+  create(@Body() body: Parameters<SubscriptionsService['create']>[0], @CurrentUser() user: AuthUser) {
+    return this.subscriptions.create(body, user.id);
   }
 
   @Get('count-changes')
@@ -31,7 +31,7 @@ export class SubscriptionsController {
   @Post('subscriptions/:id/count-changes')
   recordCountChange(
     @Param('id') id: string,
-    @Body() body: { newCount: number; reason: string; appliesTo?: CountChangeScope },
+    @Body() body: { newCount: number; reason: string; appliesTo?: CountChangeScope; billingPeriod?: string },
     @CurrentUser() user: AuthUser,
   ) {
     return this.subscriptions.recordCountChange(id, body, user.id);

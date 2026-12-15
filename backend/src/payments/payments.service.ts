@@ -23,8 +23,9 @@ interface VerifyInput {
   notes?: string;
 }
 
-function round2(n: number) {
-  return Math.round(n * 100) / 100;
+/** A bank reference compared without regard to spaces or letter case. */
+function normaliseRef(ref: string) {
+  return ref.replace(/\s+/g, '').toUpperCase();
 }
 
 @Injectable()
@@ -42,7 +43,6 @@ export class PaymentsService {
       where: status ? { status: status as PaymentStatus } : undefined,
       include: { tenant: true, invoice: true },
       orderBy: { submittedAt: 'desc' },
-      take: 100,
     });
 
     return payments.map((p) => ({
@@ -100,40 +100,68 @@ export class PaymentsService {
     };
   }
 
-  async record(input: RecordPaymentInput) {
-    if (!input.invoiceId) throw new BadRequestException('Select an invoice.');
-    if (!input.amountSubmitted || input.amountSubmitted <= 0) {
-      throw new BadRequestException('Amount must be greater than zero.');
+  async record(input: RecordPaymentInput, adminId: string) {
+    if (!input?.invoiceId || typeof input.invoiceId !== 'string') {
+      throw new BadRequestException('Select an invoice.');
     }
-    if (!input.transactionRef?.trim()) throw new BadRequestException('A transaction reference is required.');
-    if (!input.paymentDate) throw new BadRequestException('A payment date is required.');
+    const amount = positiveMoney(input.amountSubmitted, 'Amount');
+    const transactionRef = optionalText(input.transactionRef, 'Transaction reference', 100);
+    if (!transactionRef) throw new BadRequestException('A transaction reference is required.');
+    const paymentDate = calendarDate(input.paymentDate, 'Payment date');
+    // One day of slack for time zones ahead of UTC.
+    if (paymentDate.getTime() > Date.now() + 86_400_000) {
+      throw new BadRequestException('The payment date cannot be in the future.');
+    }
+    const payerName = optionalText(input.payerName, 'Payer name', 150);
+    const payerNote = optionalText(input.payerNote, 'Note', 500);
 
     const invoice = await this.prisma.invoice.findUnique({ where: { id: input.invoiceId } });
     if (!invoice) throw new NotFoundException('Invoice not found.');
+    if (invoice.status === 'CANCELLED' || invoice.status === 'DRAFT') {
+      throw new BadRequestException('Payments can only be recorded against an issued invoice.');
+    }
 
+    let paymentMethodId: string | null = null;
+    if (input.paymentMethodId) {
+      const method = await this.prisma.paymentMethod.findFirst({
+        where: { id: String(input.paymentMethodId), isActive: true },
+      });
+      if (!method) throw new BadRequestException('Unknown payment method.');
+      paymentMethodId = method.id;
+    }
+
+    // Duplicates are flagged for review, not blocked.
     const duplicate = await this.prisma.payment.findFirst({
-      where: {
-        tenantId: invoice.tenantId,
-        transactionRef: input.transactionRef.trim(),
-        status: { in: ['SUBMITTED', 'UNDER_VERIFICATION', 'APPROVED'] },
-      },
+      where: { transactionRef, status: { in: ['SUBMITTED', 'UNDER_VERIFICATION', 'APPROVED'] } },
     });
 
-    return this.prisma.payment.create({
+    const payment = await this.prisma.payment.create({
       data: {
         billingAccountId: invoice.billingAccountId,
         tenantId: invoice.tenantId,
         invoiceId: invoice.id,
-        paymentMethodId: input.paymentMethodId || null,
+        paymentMethodId,
         status: 'SUBMITTED',
-        amountSubmitted: input.amountSubmitted,
-        paymentDate: new Date(input.paymentDate),
-        transactionRef: input.transactionRef.trim(),
-        payerName: input.payerName?.trim() || null,
-        payerNote: input.payerNote?.trim() || null,
+        amountSubmitted: amount,
+        paymentDate,
+        transactionRef,
+        payerName,
+        payerNote,
         isDuplicateRef: Boolean(duplicate),
+        hasAmountMismatch: amount !== Number(invoice.balanceDue),
       },
     });
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'PAYMENT_RECORDED',
+      entityType: 'Payment',
+      entityId: payment.id,
+      tenantId: invoice.tenantId,
+      after: { invoiceNumber: invoice.invoiceNumber, amount, transactionRef },
+    });
+
+    return payment;
   }
 
   async verify(id: string, decision: VerificationDecision, input: VerifyInput, adminId: string) {
@@ -143,51 +171,68 @@ export class PaymentsService {
 
     const payment = await this.prisma.payment.findUnique({
       where: { id },
-      include: { invoice: true, tenant: { include: { contacts: true } } },
+      include: { tenant: { include: { contacts: true } } },
     });
     if (!payment) throw new NotFoundException('Payment not found.');
     if (payment.status !== 'SUBMITTED' && payment.status !== 'UNDER_VERIFICATION') {
       throw new BadRequestException('This payment has already been decided.');
     }
 
-    if (decision === 'APPROVED') {
-      if (!payment.invoiceId || !payment.invoice) {
-        throw new BadRequestException('This payment has no invoice to allocate against.');
-      }
-      const alreadyApproved = await this.prisma.payment.findFirst({
-        where: { id: { not: id }, tenantId: payment.tenantId, transactionRef: payment.transactionRef, status: 'APPROVED' },
-      });
-      if (alreadyApproved) {
-        throw new BadRequestException(
-          'Another payment with this transaction reference is already approved. Reject this one if it is a duplicate.',
-        );
-      }
+    const approving = decision === 'APPROVED';
+    const invoiceId = payment.invoiceId;
+    if (approving && !invoiceId) {
+      throw new BadRequestException('This payment has no invoice to allocate against.');
     }
+    const verifiedAmount =
+      approving && input.verifiedAmount !== undefined
+        ? positiveMoney(input.verifiedAmount, 'Verified amount')
+        : Number(payment.amountSubmitted);
+    const bankCreditDate = input.bankCreditDate ? calendarDate(input.bankCreditDate, 'Bank credit date') : null;
+    const bankReference = optionalText(input.bankReference, 'Bank reference', 100);
+    const notes = optionalText(input.notes, 'Notes', 500);
+    const duplicateMessage =
+      'Another payment with this transaction reference is already approved. Reject this one if it is a duplicate.';
 
-    const verifiedAmount = input.verifiedAmount ?? Number(payment.amountSubmitted);
+    const runDecision = () => this.prisma.$transaction(async (tx) => {
+      // The invoice row lock must come first: it makes simultaneous decisions wait for each other.
+      if (approving) await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${invoiceId} FOR UPDATE`;
 
-    const result = await this.prisma.$transaction(async (tx) => {
+      // Only one request can move the payment out of the queue.
+      const claimed = await tx.payment.updateMany({
+        where: { id, status: { in: ['SUBMITTED', 'UNDER_VERIFICATION'] } },
+        data: {
+          status: decision,
+          amountVerified: approving ? verifiedAmount : null,
+          approvedRefKey: approving ? normaliseRef(payment.transactionRef) : null,
+        },
+      });
+      if (claimed.count === 0) throw new BadRequestException('This payment has already been decided.');
+
       await tx.paymentVerification.create({
         data: {
           paymentId: id,
           decision,
-          verifiedAmount: decision === 'APPROVED' ? verifiedAmount : null,
-          bankCreditDate: input.bankCreditDate ? new Date(input.bankCreditDate) : null,
-          bankReference: input.bankReference?.trim() || null,
-          notes: input.notes?.trim() || null,
+          verifiedAmount: approving ? verifiedAmount : null,
+          bankCreditDate,
+          bankReference,
+          notes,
           reviewedById: adminId,
         },
       });
 
-      await tx.payment.update({
-        where: { id },
-        data: { status: decision, amountVerified: decision === 'APPROVED' ? verifiedAmount : null },
-      });
-
       let receiptCreated: { id: string; receiptNumber: string; amountReceived: number } | null = null;
 
-      if (decision === 'APPROVED' && payment.invoice) {
-        const invoice = payment.invoice;
+      if (approving) {
+        const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId! } });
+        if (invoice.status === 'CANCELLED' || invoice.status === 'DRAFT') {
+          throw new BadRequestException('This invoice cannot take payments. Reject this payment instead.');
+        }
+        // Covers payments approved before the unique reference key was filled in.
+        const alreadyApproved = await tx.payment.findFirst({
+          where: { id: { not: id }, transactionRef: payment.transactionRef, status: 'APPROVED' },
+        });
+        if (alreadyApproved) throw new BadRequestException(duplicateMessage);
+
         const balanceBefore = Number(invoice.balanceDue);
         const allocated = round2(Math.min(verifiedAmount, balanceBefore));
         const excess = round2(verifiedAmount - allocated);
@@ -200,9 +245,11 @@ export class PaymentsService {
           data: { amountPaid: newAmountPaid, balanceDue: newBalanceDue, status: newStatus },
         });
 
-        await tx.paymentAllocation.create({
-          data: { paymentId: id, invoiceId: invoice.id, amount: allocated },
-        });
+        if (allocated > 0) {
+          await tx.paymentAllocation.create({
+            data: { paymentId: id, invoiceId: invoice.id, amount: allocated, activeKey: `${id}:${invoice.id}` },
+          });
+        }
 
         if (excess > 0) {
           await tx.accountCreditEntry.create({
@@ -226,7 +273,9 @@ export class PaymentsService {
             billingAccountId: invoice.billingAccountId,
             tenantId: invoice.tenantId,
             paymentId: id,
-            amountReceived: allocated,
+            activePaymentKey: id,
+            // The receipt states what was actually received, including any excess held as credit.
+            amountReceived: verifiedAmount,
             receiptDate: new Date(),
             issuedById: adminId,
           },
@@ -241,12 +290,20 @@ export class PaymentsService {
           },
         });
 
-        receiptCreated = { id: receipt.id, receiptNumber: receipt.receiptNumber, amountReceived: allocated };
+        receiptCreated = { id: receipt.id, receiptNumber: receipt.receiptNumber, amountReceived: verifiedAmount };
       }
 
       const updatedPayment = await tx.payment.findUnique({ where: { id } });
       return { payment: updatedPayment, receipt: receiptCreated };
     });
+
+    let result: Awaited<ReturnType<typeof runDecision>>;
+    try {
+      result = await runDecision();
+    } catch (error) {
+      if (isUniqueViolation(error)) throw new BadRequestException(duplicateMessage);
+      throw error;
+    }
 
     await this.auditLog.record({
       actorId: adminId,
@@ -254,8 +311,8 @@ export class PaymentsService {
       entityType: 'Payment',
       entityId: id,
       tenantId: payment.tenantId,
-      after: { decision, verifiedAmount: decision === 'APPROVED' ? verifiedAmount : null },
-      reason: input.notes?.trim() || null,
+      after: { decision, verifiedAmount: approving ? verifiedAmount : null },
+      reason: notes,
     });
 
     if (result.receipt) {

@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
+import { optionalText } from '../common/validation.js';
 
 @Injectable()
 export class InvoicesService {
@@ -10,10 +11,13 @@ export class InvoicesService {
   ) {}
 
   async markOverdueInvoices() {
+    // An invoice is overdue from the day after its due date, not on the date itself.
+    const now = new Date();
+    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
     await this.prisma.invoice.updateMany({
       where: {
         status: { in: ['ISSUED', 'PARTIALLY_PAID'] },
-        dueDate: { lt: new Date() },
+        dueDate: { lt: today },
         balanceDue: { gt: 0 },
       },
       data: { status: 'OVERDUE' },
@@ -26,7 +30,6 @@ export class InvoicesService {
     const invoices = await this.prisma.invoice.findMany({
       include: { tenant: true },
       orderBy: { createdAt: 'desc' },
-      take: 100,
     });
     return invoices.map((inv) => ({
       id: inv.id,
@@ -101,35 +104,45 @@ export class InvoicesService {
     };
   }
 
-  async cancel(id: string, reason: string, adminId?: string) {
-    if (!reason?.trim()) throw new BadRequestException('A cancellation reason is required.');
+  async cancel(id: string, reason: unknown, adminId: string) {
+    const note = optionalText(reason, 'Cancellation reason', 500);
+    if (!note) throw new BadRequestException('A cancellation reason is required.');
 
-    const invoice = await this.prisma.invoice.findUnique({ where: { id } });
-    if (!invoice) throw new NotFoundException('Invoice not found.');
-    if (invoice.status === 'CANCELLED') {
-      throw new BadRequestException('This invoice is already cancelled.');
-    }
-    if (Number(invoice.amountPaid) > 0) {
-      throw new BadRequestException('Cannot cancel an invoice that already has payments recorded against it.');
-    }
+    const invoice = await this.prisma.$transaction(async (tx) => {
+      // Same row lock as payment approval, so a payment cannot land while this cancels.
+      await tx.$queryRaw`SELECT id FROM invoices WHERE id = ${id} FOR UPDATE`;
+      const current = await tx.invoice.findUnique({ where: { id } });
+      if (!current) throw new NotFoundException('Invoice not found.');
+      if (current.status === 'CANCELLED') {
+        throw new BadRequestException('This invoice is already cancelled.');
+      }
+      if (Number(current.amountPaid) > 0) {
+        throw new BadRequestException('Cannot cancel an invoice that already has payments recorded against it.');
+      }
 
-    await this.prisma.invoice.update({
-      where: { id },
-      data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: reason.trim() },
+      await tx.invoice.update({
+        where: { id },
+        data: { status: 'CANCELLED', balanceDue: 0, cancelledAt: new Date(), cancelReason: note },
+      });
+
+      // Release the period so a replacement can be billed.
+      await tx.invoiceSchool.updateMany({ where: { invoiceId: id }, data: { activeKey: null } });
+      await tx.proformaSchool.updateMany({ where: { proformaId: current.proformaId }, data: { activeKey: null } });
+      await tx.proformaInvoice.update({ where: { id: current.proformaId }, data: { status: 'SUPERSEDED' } });
+
+      return current;
     });
 
-    if (adminId) {
-      await this.auditLog.record({
-        actorId: adminId,
-        action: 'INVOICE_CANCELLED',
-        entityType: 'Invoice',
-        entityId: id,
-        tenantId: invoice.tenantId,
-        before: { status: invoice.status },
-        after: { status: 'CANCELLED' },
-        reason: reason.trim(),
-      });
-    }
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'INVOICE_CANCELLED',
+      entityType: 'Invoice',
+      entityId: id,
+      tenantId: invoice.tenantId,
+      before: { status: invoice.status },
+      after: { status: 'CANCELLED' },
+      reason: note,
+    });
 
     return this.getById(id);
   }

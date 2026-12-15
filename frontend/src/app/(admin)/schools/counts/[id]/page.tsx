@@ -6,7 +6,6 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 
 interface CountChange {
   id: string;
@@ -61,6 +60,10 @@ export default function SubscriptionCountPage() {
   const [newCount, setNewCount] = useState("");
   const [reason, setReason] = useState("");
   const [appliesTo, setAppliesTo] = useState<"THIS_PERIOD" | "ONGOING">("THIS_PERIOD");
+  const [billingPeriod, setBillingPeriod] = useState(() => {
+    const now = new Date();
+    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  });
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -101,7 +104,12 @@ export default function SubscriptionCountPage() {
     try {
       await apiFetch(`/subscriptions/${id}/count-changes`, {
         method: "POST",
-        body: JSON.stringify({ newCount: parsed, reason: reason.trim(), appliesTo }),
+        body: JSON.stringify({
+          newCount: parsed,
+          reason: reason.trim(),
+          appliesTo,
+          ...(appliesTo === "THIS_PERIOD" ? { billingPeriod } : {}),
+        }),
       });
       setReason("");
       load();
@@ -132,7 +140,6 @@ export default function SubscriptionCountPage() {
 
   return (
     <div className="mx-auto w-full max-w-5xl flex-1 px-6 py-8">
-      <BackButton fallbackHref="/schools/counts" />
       <header>
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-semibold text-zinc-900">{sub.schoolName}</h1>
@@ -187,6 +194,19 @@ export default function SubscriptionCountPage() {
                 </label>
               </div>
             </fieldset>
+
+            {appliesTo === "THIS_PERIOD" && (
+              <label className="block text-sm">
+                <span className="text-zinc-600">Billing period</span>
+                <input
+                  type="month"
+                  required
+                  value={billingPeriod}
+                  onChange={(e) => setBillingPeriod(e.target.value)}
+                  className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                />
+              </label>
+            )}
 
             <label className="block text-sm">
               <span className="text-zinc-600">Reason</span>

@@ -1,4 +1,5 @@
-import { Body, Controller, HttpCode, Post, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { ThrottlerGuard } from '@nestjs/throttler';
 import { Public, TokenService } from '@nestjs/authentication';
 import { CredentialsService } from './credentials.service.js';
 
@@ -16,6 +17,7 @@ export class AuthController {
   ) {}
 
   @Post('login')
+  @UseGuards(ThrottlerGuard)
   @HttpCode(200)
   async login(@Body() body: LoginBody) {
     const { email, password } = body ?? {};

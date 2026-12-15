@@ -67,6 +67,24 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
   return res.json() as Promise<T>;
 }
 
+export async function apiDownload(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  const token = getToken();
+  const res = await fetch(`${API_URL}${path}`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (res.status === 401) {
+    if (token) clearSession();
+    throw new ApiError(401, token ? 'Your session expired. Please sign in again.' : 'Authentication required.');
+  }
+  if (!res.ok) {
+    const body = await res.json().catch(() => null);
+    throw new ApiError(res.status, body?.message ?? 'Download failed.');
+  }
+  const disposition = res.headers.get('Content-Disposition');
+  const filename = disposition?.match(/filename="?([^";]+)"?/i)?.[1] ?? null;
+  return { blob: await res.blob(), filename };
+}
+
 export async function login(email: string, password: string): Promise<AuthUser> {
   const data = await apiFetch<{ accessToken: string; user: AuthUser }>("/auth/login", {
     method: "POST",

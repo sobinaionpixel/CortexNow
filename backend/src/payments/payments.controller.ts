@@ -24,8 +24,8 @@ export class PaymentsController {
   }
 
   @Post('payments')
-  record(@Body() body: Parameters<PaymentsService['record']>[0]) {
-    return this.payments.record(body);
+  record(@Body() body: Parameters<PaymentsService['record']>[0], @CurrentUser() user: AuthUser) {
+    return this.payments.record(body, user.id);
   }
 
   @Post('payments/:id/verify')

@@ -7,7 +7,6 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 
 interface ProformaItem {
   id: string;
@@ -47,6 +46,7 @@ export default function ProformaDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [taxReviewed, setTaxReviewed] = useState(false);
 
   const load = useCallback(() => {
     apiFetch<ProformaDetail>(`/proformas/${id}`)
@@ -81,7 +81,10 @@ export default function ProformaDetailPage() {
     setActionError(null);
     setBusy(true);
     try {
-      const result = await apiFetch<{ invoiceId: string }>(`/proformas/${id}/convert`, { method: "POST" });
+      const result = await apiFetch<{ invoiceId: string }>(`/proformas/${id}/convert`, {
+        method: "POST",
+        body: JSON.stringify({ taxReviewed }),
+      });
       router.push(`/invoices/${result.invoiceId}`);
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Could not convert this proforma to an invoice.");
@@ -118,7 +121,6 @@ export default function ProformaDetailPage() {
 
   return (
     <div className="mx-auto w-full max-w-4xl flex-1 px-6 py-8">
-      <BackButton fallbackHref="/invoices" />
       <header className="flex items-center justify-between">
         <div>
           <div className="flex items-center gap-3">
@@ -142,7 +144,7 @@ export default function ProformaDetailPage() {
           {proforma.status === "CONFIRMED" && (
             <button
               onClick={handleConvert}
-              disabled={busy}
+              disabled={busy || !taxReviewed}
               className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
             >
               Issue final invoice
@@ -159,6 +161,13 @@ export default function ProformaDetailPage() {
           )}
         </div>
       </header>
+
+      {proforma.status === "CONFIRMED" && (
+        <label className="mt-4 flex items-center justify-end gap-2 text-sm text-zinc-700">
+          <input type="checkbox" checked={taxReviewed} onChange={(e) => setTaxReviewed(e.target.checked)} />
+          I have reviewed the commercial and tax (GST) details
+        </label>
+      )}
 
       {actionError && <p className="mt-4 rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">{actionError}</p>}
 

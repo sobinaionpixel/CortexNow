@@ -5,7 +5,6 @@ import { useParams, useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 
 interface ReceiptItem {
   invoiceNumber: string | null;
@@ -69,7 +68,6 @@ export default function ReceiptDetailPage() {
 
   return (
     <div className="mx-auto w-full max-w-3xl flex-1 px-6 py-8">
-      <BackButton fallbackHref="/receipts" />
       <header>
         <h1 className="text-2xl font-semibold text-zinc-900">{receipt.receiptNumber}</h1>
         <p className="mt-1 text-sm text-zinc-500">

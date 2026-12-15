@@ -292,7 +292,7 @@ export default function ReportsPage() {
           {rows === null ? (
             <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
           ) : (
-            <DataTable rows={rows} empty="No data for this report and filter selection." columns={report.columns} />
+            <DataTable key={report.key} dateFilter={false} rows={rows} empty="No data for this report and filter selection." columns={report.columns} />
           )}
         </Card>
       </div>
