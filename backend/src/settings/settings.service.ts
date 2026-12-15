@@ -10,6 +10,12 @@ export interface AppSettings {
   companyGstin: string;
   companyPan: string;
   companyState: string;
+  companyEmail: string;
+  companyPhone: string;
+  invoiceRemarks: string;
+  invoiceTerms: string;
+  authorisedSignatory: string;
+  signatureUrl: string;
   invoicePrefix: string;
   receiptPrefix: string;
   logoUrl: string;
@@ -35,6 +41,12 @@ const DEFAULTS: AppSettings = {
   companyGstin: '',
   companyPan: '',
   companyState: '',
+  companyEmail: '',
+  companyPhone: '',
+  invoiceRemarks: '',
+  invoiceTerms: '',
+  authorisedSignatory: '',
+  signatureUrl: '',
   invoicePrefix: 'CN',
   receiptPrefix: 'RCPT',
   logoUrl: '',

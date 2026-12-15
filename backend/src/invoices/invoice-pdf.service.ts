@@ -1,53 +1,110 @@
-import { Injectable, InternalServerErrorException, NotFoundException, BadRequestException } from '@nestjs/common';
-import { Document, Page, Text, View, StyleSheet, renderToBuffer } from '@react-pdf/renderer';
+import { readFile } from 'node:fs/promises';
+import { join, resolve, sep } from 'node:path';
+import { Injectable, InternalServerErrorException, Logger, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Document, Image, Page, Text, View, StyleSheet, renderToBuffer } from '@react-pdf/renderer';
 import { createElement as h, type ReactElement } from 'react';
+import QRCode from 'qrcode';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { SettingsService, type AppSettings } from '../settings/settings.service.js';
 
 type JsonObject = Record<string, unknown>;
+type PdfImage = { data: Buffer; format: 'png' | 'jpg' };
+
+const BORDER = '#27272a';
+const SHADE = '#ececec';
+const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
+const BOLD = 'Helvetica-Bold';
 
 const styles = StyleSheet.create({
-  page: { padding: 36, fontSize: 9, color: '#27272a', fontFamily: 'Helvetica' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', borderBottom: '2 solid #18181b', paddingBottom: 14, marginBottom: 18 },
-  sellerName: { fontSize: 16, fontWeight: 700, color: '#18181b', marginBottom: 5 },
-  title: { fontSize: 19, fontWeight: 700, color: '#18181b', textAlign: 'right' },
-  muted: { color: '#71717a' },
+  page: { paddingTop: 28, paddingHorizontal: 28, paddingBottom: 44, fontSize: 8.5, color: '#18181b', fontFamily: 'Helvetica' },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10, minHeight: 54 },
+  logoBox: { width: 56, height: 56 },
+  logo: { width: 56, height: 56, objectFit: 'contain' },
+  sellerBlock: { flex: 1, alignItems: 'flex-end', paddingLeft: 16 },
+  sellerName: { fontFamily: BOLD, fontSize: 15, marginBottom: 3, textAlign: 'right' },
+  sellerLine: { fontSize: 8, color: '#3f3f46', textAlign: 'right', lineHeight: 1.35 },
+  box: { borderWidth: 1, borderColor: BORDER, borderStyle: 'solid' },
+  topRow: { flexDirection: 'row', borderWidth: 1, borderColor: BORDER, borderStyle: 'solid', minHeight: 84 },
+  toBox: { flex: 1, padding: 7 },
+  detailBox: { width: 196, padding: 7, borderLeftWidth: 1, borderLeftColor: BORDER, borderLeftStyle: 'solid' },
+  bold: { fontFamily: BOLD },
+  toName: { fontFamily: BOLD, fontSize: 11, marginBottom: 2 },
+  line: { lineHeight: 1.4 },
+  docTitle: { fontFamily: BOLD, fontSize: 11, marginBottom: 6 },
+  kv: { flexDirection: 'row', marginBottom: 3 },
+  kvKey: { width: 66 },
+  kvVal: { flex: 1, fontFamily: BOLD },
+  tableHead: { flexDirection: 'row', backgroundColor: SHADE, borderLeftWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderColor: BORDER, borderStyle: 'solid', fontFamily: BOLD },
+  tableRow: { flexDirection: 'row', borderLeftWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderColor: BORDER, borderStyle: 'solid' },
+  tableTotal: { flexDirection: 'row', borderLeftWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderColor: BORDER, borderStyle: 'solid', fontFamily: BOLD },
+  cell: { paddingVertical: 5, paddingHorizontal: 5, borderRightWidth: 1, borderRightColor: BORDER, borderRightStyle: 'solid' },
+  cellLast: { paddingVertical: 5, paddingHorizontal: 5 },
+  cSr: { width: 24 },
+  cName: { flex: 1 },
+  cHsn: { width: 52 },
+  cQty: { width: 36, textAlign: 'right' },
+  cRate: { width: 62, textAlign: 'right' },
+  cDisc: { width: 50, textAlign: 'right' },
+  cGst: { width: 38, textAlign: 'right' },
+  cAmt: { width: 70, textAlign: 'right' },
   right: { textAlign: 'right' },
-  meta: { marginTop: 6, lineHeight: 1.35 },
-  parties: { flexDirection: 'row', gap: 18, marginBottom: 20 },
-  party: { flex: 1, border: '1 solid #e4e4e7', padding: 10, minHeight: 72 },
-  label: { fontSize: 8, color: '#71717a', textTransform: 'uppercase', marginBottom: 5 },
-  partyName: { fontSize: 10, fontWeight: 700, marginBottom: 3 },
-  table: { border: '1 solid #d4d4d8' },
-  row: { flexDirection: 'row', borderBottom: '1 solid #e4e4e7', minHeight: 24, alignItems: 'center' },
-  headerRow: { backgroundColor: '#f4f4f5', fontWeight: 700 },
-  cell: { padding: 6 },
-  description: { flex: 1 },
-  qty: { width: 48, textAlign: 'right' },
-  price: { width: 78, textAlign: 'right' },
-  amount: { width: 82, textAlign: 'right' },
-  summary: { marginTop: 14, marginLeft: 'auto', width: 235 },
-  summaryRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 3 },
-  totalRow: { borderTop: '1.5 solid #18181b', marginTop: 4, paddingTop: 7, fontSize: 11, fontWeight: 700 },
-  notes: { marginTop: 20, paddingTop: 10, borderTop: '1 solid #e4e4e7', lineHeight: 1.35 },
-  footer: { position: 'absolute', bottom: 24, left: 36, right: 36, flexDirection: 'row', justifyContent: 'space-between', color: '#71717a', fontSize: 8 },
+  muted: { color: '#52525b' },
+  band: { flexDirection: 'row', borderLeftWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderColor: BORDER, borderStyle: 'solid' },
+  bandLeft: { flex: 1, padding: 6 },
+  bandRight: { width: 196, padding: 6, borderLeftWidth: 1, borderLeftColor: BORDER, borderLeftStyle: 'solid' },
+  gstinBand: { flex: 1, backgroundColor: SHADE, padding: 6, flexDirection: 'row' },
+  subBand: { width: 196, backgroundColor: SHADE, padding: 6, flexDirection: 'row', justifyContent: 'space-between', borderLeftWidth: 1, borderLeftColor: BORDER, borderLeftStyle: 'solid', fontFamily: BOLD },
+  payWrap: { flexDirection: 'row', alignItems: 'flex-start' },
+  payLines: { flex: 1 },
+  payKey: { width: 62 },
+  qrBox: { width: 66, height: 66, marginLeft: 6 },
+  qr: { width: 66, height: 66 },
+  sumRow: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 3 },
+  grandRow: { flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 7, paddingHorizontal: 6, fontFamily: BOLD, fontSize: 10.5 },
+  signBox: { width: 196, padding: 6, borderLeftWidth: 1, borderLeftColor: BORDER, borderLeftStyle: 'solid', alignItems: 'flex-end', justifyContent: 'space-between' },
+  signImage: { height: 34, maxWidth: 140, objectFit: 'contain' },
+  footer: { position: 'absolute', bottom: 20, left: 28, right: 28, flexDirection: 'row', justifyContent: 'space-between', color: '#71717a', fontSize: 7.5 },
 });
 
-function money(value: unknown) {
-  return `₹${Number(value ?? 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+/** Standard PDF fonts have no rupee glyph, so amounts and text use "Rs.". */
+function pdfText(value: unknown): string {
+  return typeof value === 'string' ? value.replace(/₹/g, 'Rs.') : '';
 }
 
-function date(value: Date | null) {
-  return value
-    ? new Intl.DateTimeFormat('en-IN', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' }).format(value)
-    : '—';
+function clean(value: unknown): string {
+  return typeof value === 'string' ? value.trim() : '';
 }
 
-function text(value: unknown, fallback = '—') {
-  return typeof value === 'string' && value.trim() ? value.trim() : fallback;
+function num(value: unknown): number {
+  const n = Number(value ?? 0);
+  return Number.isFinite(n) ? n : 0;
 }
 
-function amountInWords(value: unknown) {
-  const amount = Math.round(Number(value ?? 0) * 100) / 100;
+function plain(value: unknown): string {
+  return num(value).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+}
+
+function money(value: unknown): string {
+  return `Rs. ${plain(value)}`;
+}
+
+function percent(value: number): string {
+  return `${Number(value.toFixed(2))}`;
+}
+
+function qtyText(value: unknown): string {
+  return `${Number(num(value).toFixed(2))}`;
+}
+
+function date(value: Date | null | undefined): string {
+  if (!value) return '';
+  const d = String(value.getUTCDate()).padStart(2, '0');
+  const m = String(value.getUTCMonth() + 1).padStart(2, '0');
+  return `${d}-${m}-${value.getUTCFullYear()}`;
+}
+
+function amountInWords(value: unknown): string {
+  const amount = Math.round(num(value) * 100) / 100;
   const ones = ['zero', 'one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
   const tens = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
   const underThousand = (n: number): string => {
@@ -63,60 +120,287 @@ function amountInWords(value: unknown) {
   };
   const rupees = Math.floor(amount);
   const paise = Math.round((amount - rupees) * 100);
-  return `Indian Rupees ${indian(rupees)}${paise ? ` and ${underThousand(paise)} paise` : ''} only`;
+  const words = `Indian Rupees ${indian(rupees)}${paise ? ` and ${underThousand(paise)} paise` : ''} only`;
+  return words.replace(/\b(?!and\b)[a-z]/g, (c) => c.toUpperCase());
 }
 
-function address(value: unknown) {
+function addressText(value: unknown): string {
   const a = (value && typeof value === 'object' ? value : {}) as JsonObject;
-  return [a.addressLine1, a.addressLine2, a.city, a.state, a.postalCode].filter((part) => typeof part === 'string' && part.trim()).join(', ');
+  return [a.addressLine1, a.addressLine2, a.city, a.state, a.postalCode]
+    .filter((part) => typeof part === 'string' && part.trim())
+    .map((part) => (part as string).trim())
+    .join(', ');
+}
+
+/** A UPI address looks like name@bank. Anything else is not used to build a payment QR. */
+function isValidUpi(vpa: string): boolean {
+  return /^[A-Za-z0-9._-]{2,256}@[A-Za-z][A-Za-z0-9]{1,63}$/.test(vpa);
+}
+
+function detectImage(data: Buffer): PdfImage | null {
+  if (data.length > 8 && data.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) {
+    return { data, format: 'png' };
+  }
+  if (data.length > 3 && data[0] === 0xff && data[1] === 0xd8 && data[2] === 0xff) return { data, format: 'jpg' };
+  return null;
 }
 
 @Injectable()
 export class InvoicePdfService {
-  constructor(private readonly prisma: PrismaService) {}
+  private readonly logger = new Logger(InvoicePdfService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly settings: SettingsService,
+  ) {}
+
+  /** Loads a configured image (logo, signature, uploaded QR). Any failure just leaves the image out. */
+  private async loadImage(source: string): Promise<PdfImage | null> {
+    const url = source.trim();
+    if (!url) return null;
+    try {
+      if (/^https?:\/\//i.test(url)) {
+        const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
+        if (!response.ok) return null;
+        const data = Buffer.from(await response.arrayBuffer());
+        return data.length <= MAX_IMAGE_BYTES ? detectImage(data) : null;
+      }
+      if (url.startsWith('/uploads/')) {
+        const root = resolve(process.cwd(), 'uploads');
+        const file = resolve(join(root, url.slice('/uploads/'.length)));
+        if (!file.startsWith(root + sep)) return null;
+        const data = await readFile(file);
+        return data.length <= MAX_IMAGE_BYTES ? detectImage(data) : null;
+      }
+    } catch (err) {
+      this.logger.warn(`Invoice PDF: could not load image "${url.slice(0, 80)}": ${err instanceof Error ? err.message : err}`);
+    }
+    return null;
+  }
+
+  /** Same precedence as the invoice email: an uploaded QR image wins, otherwise a UPI QR is generated. */
+  private async buildQr(config: AppSettings, amountDue: number, payable: boolean): Promise<PdfImage | null> {
+    if (!payable) return null;
+    const uploaded = clean(config.qrCodeUrl);
+    if (uploaded) {
+      const image = await this.loadImage(uploaded);
+      if (image) return image;
+    }
+    const vpa = clean(config.upiVpa);
+    if (!vpa || !isValidUpi(vpa)) return null;
+    try {
+      const params = new URLSearchParams({ pa: vpa, pn: clean(config.companyName) || 'Payee', cu: 'INR' });
+      if (amountDue > 0) params.set('am', amountDue.toFixed(2));
+      const data = await QRCode.toBuffer(`upi://pay?${params.toString()}`, { margin: 1, width: 240 });
+      return { data, format: 'png' };
+    } catch (err) {
+      this.logger.warn(`Invoice PDF: could not generate UPI QR: ${err instanceof Error ? err.message : err}`);
+      return null;
+    }
+  }
 
   async generate(id: string): Promise<{ filename: string; buffer: Buffer }> {
     const invoice = await this.prisma.invoice.findUnique({
       where: { id },
-      include: { items: { orderBy: { sortOrder: 'asc' } } },
+      include: {
+        items: { orderBy: { sortOrder: 'asc' } },
+        tenant: { include: { contacts: { where: { isActive: true } } } },
+      },
     });
     if (!invoice) throw new NotFoundException('Invoice not found.');
     if (invoice.status === 'DRAFT') throw new BadRequestException('Only an issued invoice can be downloaded.');
     if (!invoice.invoiceNumber) throw new BadRequestException('This invoice has no invoice number.');
 
-    const seller = (invoice.sellerSnapshot && typeof invoice.sellerSnapshot === 'object' ? invoice.sellerSnapshot : {}) as JsonObject;
-    const buyerAddress = address(invoice.billingAddressSnapshot);
-    const document = h(Document, null,
+    const config = await this.settings.getRaw();
+
+    // Every business detail comes from Application Settings. Nothing is taken from the invoice's stored
+    // seller snapshot, so an unset value prints blank instead of showing stale or sample data.
+    const sellerName = clean(config.companyName);
+    const sellerAddress = clean(config.companyAddress);
+    const sellerGstin = clean(config.companyGstin);
+    const sellerPan = clean(config.companyPan);
+    const sellerState = clean(config.companyState);
+    const sellerContact = [clean(config.companyEmail), clean(config.companyPhone)].filter(Boolean).join(' | ');
+
+    const buyerAddress = addressText(invoice.billingAddressSnapshot) || addressText(invoice.tenant);
+    const contact = invoice.tenant?.contacts.find((c) => c.isPrimary) ?? invoice.tenant?.contacts[0] ?? null;
+    const buyerContact = [clean(contact?.phone), clean(contact?.email)].filter(Boolean).join(' | ');
+
+    // Rows are the billed lines. Discount and tax lines are shown in the totals instead.
+    const rows = invoice.items.filter((item) => item.itemType === 'SUBSCRIPTION' || item.itemType === 'ADJUSTMENT');
+    const taxable = num(invoice.taxableAmount);
+    const totalTax = num(invoice.cgstAmount) + num(invoice.sgstAmount) + num(invoice.igstAmount);
+    const gstRate = taxable > 0 ? Math.round((totalTax / taxable) * 10000) / 100 : 0;
+    const discountTotal = num(invoice.discountAmount);
+    const rowSum = rows.reduce((sum, row) => sum + num(row.amount), 0);
+
+    // The invoice-level discount is spread over the lines in proportion to their amounts.
+    let allocated = 0;
+    const lines = rows.map((row, index) => {
+      let disc = 0;
+      if (discountTotal > 0 && rowSum > 0) {
+        disc = index === rows.length - 1 ? Math.round((discountTotal - allocated) * 100) / 100 : Math.round(((discountTotal * num(row.amount)) / rowSum) * 100) / 100;
+        allocated += disc;
+      }
+      return { row, disc };
+    });
+    const totalQty = rows.reduce((sum, row) => sum + num(row.quantity), 0);
+
+    const roundOff = Math.round((num(invoice.totalAmount) - (taxable + totalTax)) * 100) / 100;
+    const payable = invoice.status !== 'PAID' && invoice.status !== 'CANCELLED' && num(invoice.balanceDue) > 0;
+    const [logo, signature, qr] = await Promise.all([
+      this.loadImage(clean(config.logoUrl)),
+      this.loadImage(clean(config.signatureUrl)),
+      this.buildQr(config, num(invoice.balanceDue), payable),
+    ]);
+    const showPaid = num(invoice.amountPaid) > 0 || num(invoice.amountCredited) > 0;
+    const interState = num(invoice.igstAmount) > 0;
+
+    const kv = (key: string, value: string, bold = true) =>
+      h(View, { style: styles.kv }, h(Text, { style: styles.kvKey }, key), h(Text, { style: bold ? styles.kvVal : { flex: 1 } }, value));
+    const pay = (key: string, value: string) =>
+      h(View, { style: styles.kv }, h(Text, { style: styles.payKey }, key), h(Text, { style: [styles.bold, { flex: 1 }] }, value));
+    const sum = (key: string, value: string) =>
+      h(View, { style: styles.sumRow }, h(Text, null, key), h(Text, null, value));
+
+    const document = h(Document, { title: invoice.invoiceNumber },
       h(Page, { size: 'A4', style: styles.page, wrap: true },
         h(View, { style: styles.header },
-          h(View, null, h(Text, { style: styles.sellerName }, text(seller.name)), h(Text, null, text(seller.address)), h(Text, null, text(seller.state)), h(Text, null, seller.gstin ? `GSTIN: ${text(seller.gstin)}` : '')),
-          h(View, null, h(Text, { style: styles.title }, 'TAX INVOICE'), h(Text, { style: [styles.meta, styles.right] }, `Invoice #: ${invoice.invoiceNumber}`), h(Text, { style: styles.right }, `Invoice date: ${date(invoice.issueDate)}`), h(Text, { style: styles.right }, `Due date: ${date(invoice.dueDate)}`), h(Text, { style: [styles.right, styles.muted] }, `Status: ${invoice.status}`)),
+          h(View, { style: styles.logoBox }, logo ? h(Image, { src: logo, style: styles.logo }) : null),
+          h(View, { style: styles.sellerBlock },
+            h(Text, { style: styles.sellerName }, pdfText(sellerName)),
+            h(Text, { style: styles.sellerLine }, pdfText(sellerAddress)),
+            h(Text, { style: styles.sellerLine }, pdfText(sellerContact)),
+          ),
         ),
-        h(View, { style: styles.parties },
-          h(View, { style: styles.party }, h(Text, { style: styles.label }, 'Bill from'), h(Text, { style: styles.partyName }, text(seller.name)), h(Text, null, text(seller.address)), h(Text, null, seller.gstin ? `GSTIN: ${text(seller.gstin)}` : '')),
-          h(View, { style: styles.party }, h(Text, { style: styles.label }, 'Bill to'), h(Text, { style: styles.partyName }, text(invoice.billToNameSnapshot)), h(Text, null, buyerAddress || '—'), h(Text, null, invoice.billToGstinSnapshot ? `GSTIN: ${invoice.billToGstinSnapshot}` : '')),
+        h(View, { style: styles.topRow, wrap: false },
+          h(View, { style: styles.toBox },
+            h(Text, { style: styles.toName }, `To : ${pdfText(invoice.billToNameSnapshot)}`),
+            h(Text, { style: styles.line }, pdfText(buyerAddress)),
+            h(Text, { style: styles.line }, pdfText(buyerContact)),
+            h(Text, { style: styles.line }, invoice.billToGstinSnapshot ? `GSTIN: ${invoice.billToGstinSnapshot}` : ''),
+          ),
+          h(View, { style: styles.detailBox },
+            h(Text, { style: styles.docTitle }, 'TAX INVOICE'),
+            kv('Invoice No.:', invoice.invoiceNumber),
+            kv('Date:', date(invoice.issueDate)),
+            kv('Due Date:', date(invoice.dueDate)),
+            kv('Status:', invoice.status),
+            invoice.placeOfSupply ? kv('Place of supply:', invoice.placeOfSupply) : null,
+          ),
         ),
-        h(View, { style: styles.table },
-          h(View, { style: [styles.row, styles.headerRow], fixed: true }, h(Text, { style: [styles.cell, styles.description] }, 'Description'), h(Text, { style: [styles.cell, styles.qty] }, 'Qty'), h(Text, { style: [styles.cell, styles.price] }, 'Unit price'), h(Text, { style: [styles.cell, styles.amount] }, 'Amount')),
-          ...invoice.items.map((item) => h(View, { key: item.id, style: styles.row, wrap: true }, h(Text, { style: [styles.cell, styles.description] }, item.description), h(Text, { style: [styles.cell, styles.qty] }, String(Number(item.quantity))), h(Text, { style: [styles.cell, styles.price] }, money(item.unitPrice)), h(Text, { style: [styles.cell, styles.amount] }, money(item.amount)))),
+        h(View, { style: styles.tableHead, fixed: true, wrap: false },
+          h(Text, { style: [styles.cell, styles.cSr] }, 'Sr.'),
+          h(Text, { style: [styles.cell, styles.cName] }, 'Product / Service'),
+          h(Text, { style: [styles.cell, styles.cHsn] }, 'HSN/SAC'),
+          h(Text, { style: [styles.cell, styles.cQty] }, 'Qty'),
+          h(Text, { style: [styles.cell, styles.cRate] }, 'Rate'),
+          h(Text, { style: [styles.cell, styles.cDisc] }, 'Disc.'),
+          h(Text, { style: [styles.cell, styles.cGst] }, 'GST(%)'),
+          h(Text, { style: [styles.cellLast, styles.cAmt] }, 'Amount'),
         ),
-        h(View, { style: styles.summary },
-          h(View, { style: styles.summaryRow }, h(Text, null, 'Gross amount'), h(Text, null, money(invoice.grossAmount))),
-          h(View, { style: styles.summaryRow }, h(Text, null, 'Discount'), h(Text, null, `-${money(invoice.discountAmount)}`)),
-          h(View, { style: styles.summaryRow }, h(Text, null, 'Taxable amount'), h(Text, null, money(invoice.taxableAmount))),
-          Number(invoice.igstAmount) > 0 ? h(View, { style: styles.summaryRow }, h(Text, null, 'IGST'), h(Text, null, money(invoice.igstAmount))) : h(View, null, h(View, { style: styles.summaryRow }, h(Text, null, 'CGST'), h(Text, null, money(invoice.cgstAmount))), h(View, { style: styles.summaryRow }, h(Text, null, 'SGST'), h(Text, null, money(invoice.sgstAmount)))),
-          h(View, { style: [styles.summaryRow, styles.totalRow] }, h(Text, null, 'Total'), h(Text, null, money(invoice.totalAmount))),
+        ...lines.map(({ row, disc }, index) =>
+          h(View, { key: row.id, style: styles.tableRow, wrap: false },
+            h(Text, { style: [styles.cell, styles.cSr] }, String(index + 1)),
+            h(Text, { style: [styles.cell, styles.cName, styles.bold] }, pdfText(row.description)),
+            h(Text, { style: [styles.cell, styles.cHsn] }, clean(row.sacCode) || clean(invoice.sacCode)),
+            h(Text, { style: [styles.cell, styles.cQty] }, qtyText(row.quantity)),
+            h(Text, { style: [styles.cell, styles.cRate] }, plain(row.unitPrice)),
+            h(Text, { style: [styles.cell, styles.cDisc] }, plain(disc)),
+            h(Text, { style: [styles.cell, styles.cGst] }, percent(gstRate)),
+            h(Text, { style: [styles.cellLast, styles.cAmt] }, plain(row.amount)),
+          ),
         ),
-        h(Text, { style: styles.notes }, `Amount in words: ${amountInWords(invoice.totalAmount)}`),
-        h(View, { style: styles.notes }, h(Text, { style: styles.label }, 'Payment terms'), h(Text, null, `Due by ${date(invoice.dueDate)}. Paid: ${money(invoice.amountPaid)}. Outstanding: ${money(invoice.balanceDue)}.`)),
-        h(View, { fixed: true, style: styles.footer }, h(Text, null, 'Computer-generated tax invoice'), h(Text, { render: ({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}` })),
+        h(View, { style: styles.tableTotal, wrap: false },
+          h(Text, { style: [styles.cell, styles.cSr] }, ''),
+          h(Text, { style: [styles.cell, styles.cName, styles.right] }, 'Total'),
+          h(Text, { style: [styles.cell, styles.cHsn] }, ''),
+          h(Text, { style: [styles.cell, styles.cQty] }, qtyText(totalQty)),
+          h(Text, { style: [styles.cell, styles.cRate] }, ''),
+          h(Text, { style: [styles.cell, styles.cDisc] }, plain(discountTotal)),
+          h(Text, { style: [styles.cell, styles.cGst] }, ''),
+          h(Text, { style: [styles.cellLast, styles.cAmt] }, plain(rowSum)),
+        ),
+        h(View, { wrap: false },
+          h(View, { style: styles.band },
+            h(View, { style: styles.gstinBand },
+              h(Text, { style: [styles.bold, { width: 62 }] }, 'GSTIN No.:'),
+              h(Text, null, sellerGstin),
+              sellerPan ? h(Text, { style: { marginLeft: 14 } }, `PAN: ${sellerPan}`) : null,
+            ),
+            h(View, { style: styles.subBand }, h(Text, null, 'Sub Total'), h(Text, null, plain(invoice.grossAmount))),
+          ),
+          h(View, { style: styles.band },
+            h(View, { style: styles.bandLeft },
+              h(View, { style: styles.payWrap },
+                h(View, { style: styles.payLines },
+                  pay('UPI:', clean(config.upiVpa)),
+                  pay('Bank Name:', clean(config.bankName)),
+                  pay('A/c Name:', clean(config.bankAccountName)),
+                  pay('A/c No.:', clean(config.bankAccountNumber)),
+                  pay('IFSC Code:', clean(config.bankIfsc)),
+                ),
+                h(View, { style: styles.qrBox }, qr ? h(Image, { src: qr, style: styles.qr }) : null),
+              ),
+            ),
+            h(View, { style: styles.bandRight },
+              sum('Discount Amount', plain(discountTotal)),
+              sum('Taxable Amount', plain(taxable)),
+              interState
+                ? sum('IGST', plain(invoice.igstAmount))
+                : h(View, null, sum('CGST', plain(invoice.cgstAmount)), sum('SGST', plain(invoice.sgstAmount))),
+              sum('Round Off', plain(roundOff)),
+            ),
+          ),
+          h(View, { style: styles.band },
+            h(View, { style: [styles.bandLeft, { justifyContent: 'center' }] },
+              h(Text, null, h(Text, { style: styles.bold }, 'Amount in words:  '), amountInWords(invoice.totalAmount)),
+            ),
+            h(View, { style: [styles.bandRight, { padding: 0, justifyContent: 'center' }] },
+              h(View, { style: styles.grandRow }, h(Text, null, 'Grand Total'), h(Text, null, money(invoice.totalAmount))),
+            ),
+          ),
+          showPaid
+            ? h(View, { style: styles.band },
+                h(View, { style: [styles.bandLeft, { flexDirection: 'row', justifyContent: 'space-between' }] },
+                  h(Text, null, `Amount paid: ${money(invoice.amountPaid)}`),
+                  num(invoice.amountCredited) > 0 ? h(Text, null, `Credited: ${money(invoice.amountCredited)}`) : null,
+                  h(Text, { style: styles.bold }, `Balance due: ${money(invoice.balanceDue)}`),
+                ),
+              )
+            : null,
+          h(View, { style: styles.band },
+            h(View, { style: styles.bandLeft },
+              h(Text, null, h(Text, { style: styles.bold }, 'Remarks:  '), pdfText(clean(config.invoiceRemarks))),
+            ),
+          ),
+        ),
+        h(View, { style: styles.band },
+          h(View, { style: styles.bandLeft },
+            h(Text, { style: styles.bold }, 'Terms & Conditions:'),
+            h(Text, { style: [styles.line, { fontSize: 8 }] }, pdfText(clean(config.invoiceTerms))),
+          ),
+          h(View, { style: styles.signBox, wrap: false },
+            h(Text, null, `For, `, h(Text, { style: styles.bold }, pdfText(sellerName))),
+            signature ? h(Image, { src: signature, style: styles.signImage }) : h(View, { style: { height: 34 } }),
+            h(View, { style: { alignItems: 'flex-end' } },
+              clean(config.authorisedSignatory) ? h(Text, { style: styles.bold }, pdfText(clean(config.authorisedSignatory))) : null,
+              h(Text, null, '(Authorised Signatory)'),
+            ),
+          ),
+        ),
+        h(View, { fixed: true, style: styles.footer },
+          h(Text, null, sellerState ? `This is a computer-generated tax invoice. State: ${pdfText(sellerState)}` : 'This is a computer-generated tax invoice.'),
+          h(Text, { render: ({ pageNumber, totalPages }) => `Page ${pageNumber} of ${totalPages}` }),
+        ),
       ),
     ) as ReactElement;
 
     try {
-      const buffer = await renderToBuffer(document as any);
+      const buffer = await renderToBuffer(document as never);
       return { filename: `${invoice.invoiceNumber}.pdf`, buffer };
-    } catch {
+    } catch (err) {
+      this.logger.error(`Invoice PDF render failed: ${err instanceof Error ? err.stack : err}`);
       throw new InternalServerErrorException('Could not generate the invoice PDF.');
     }
   }

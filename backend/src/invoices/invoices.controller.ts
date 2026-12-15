@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Res } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentUser } from '@nestjs/authentication';
 import type { AuthUser } from '../auth/credentials.service.js';
@@ -23,11 +23,11 @@ export class InvoicesController {
   }
 
   @Get(':id/pdf')
-  async downloadPdf(@Param('id') id: string, @Res() response: Response) {
+  async downloadPdf(@Param('id') id: string, @Query('inline') inline: string | undefined, @Res() response: Response) {
     const pdf = await this.invoicePdf.generate(id);
     response.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `attachment; filename="${pdf.filename}"`,
+      'Content-Disposition': `${inline === '1' ? 'inline' : 'attachment'}; filename="${pdf.filename}"`,
       'Content-Length': pdf.buffer.length.toString(),
       'Cache-Control': 'private, no-store',
     });
