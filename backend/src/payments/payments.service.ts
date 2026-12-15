@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { NumberSequenceService } from '../common/number-sequence.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
 import { MailService } from '../emails/mail.service.js';
+import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
 
 interface RecordPaymentInput {
   invoiceId: string;
@@ -33,6 +34,7 @@ export class PaymentsService {
     private readonly sequences: NumberSequenceService,
     private readonly auditLog: AuditLogService,
     private readonly mail: MailService,
+    private readonly templateDefinitions: EmailTemplateDefinitionsService,
   ) {}
 
   async list(status?: string) {
@@ -269,11 +271,24 @@ export class PaymentsService {
       const receiptContact =
         payment.tenant?.contacts.find((c) => c.receivesReceipts) ?? payment.tenant?.contacts[0] ?? null;
       if (receiptContact?.email) {
+        const receiptVars = {
+          receiptNumber: result.receipt.receiptNumber,
+          customerName: payment.tenant?.name ?? '—',
+          amountReceived: String(result.receipt.amountReceived),
+        };
+        const receiptTemplated = await this.templateDefinitions.render('RECEIPT_GENERATED', receiptVars);
         await this.mail.send({
           type: 'RECEIPT',
           toEmail: receiptContact.email,
-          subject: `Payment receipt ${result.receipt.receiptNumber}`,
-          body: `We have received your payment of ₹${result.receipt.amountReceived}. Receipt ${result.receipt.receiptNumber} is attached for your records.`,
+          subject: receiptTemplated?.subject ?? `Payment receipt ${result.receipt.receiptNumber}`,
+          body:
+            receiptTemplated?.body ??
+            `We have received your payment of ₹${result.receipt.amountReceived}. Receipt ${result.receipt.receiptNumber} is attached for your records.`,
+          details: [
+            { label: 'Receipt number', value: result.receipt.receiptNumber },
+            { label: 'Customer', value: payment.tenant?.name ?? '—' },
+            { label: 'Amount received', value: `₹${result.receipt.amountReceived}` },
+          ],
           tenantId: payment.tenantId,
           receiptId: result.receipt.id,
           dedupeKey: `RECEIPT-${result.receipt.id}`,

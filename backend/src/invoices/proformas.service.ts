@@ -4,6 +4,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { NumberSequenceService } from '../common/number-sequence.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
 import { MailService } from '../emails/mail.service.js';
+import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
 
 interface GenerateProformaInput {
   tenantId: string;
@@ -31,6 +32,7 @@ export class ProformasService {
     private readonly sequences: NumberSequenceService,
     private readonly auditLog: AuditLogService,
     private readonly mail: MailService,
+    private readonly templateDefinitions: EmailTemplateDefinitionsService,
   ) {}
 
   async list() {
@@ -244,11 +246,26 @@ export class ProformasService {
 
     const proformaContact = tenant.contacts.find((c) => c.receivesInvoices) ?? tenant.contacts[0] ?? null;
     if (proformaContact?.email) {
+      const vars = {
+        proformaNumber: proforma.proformaNumber,
+        customerName: tenant.name,
+        billingPeriod: input.billingPeriod,
+        estimatedTotal: String(estimatedTotal),
+      };
+      const templated = await this.templateDefinitions.render('PROFORMA_GENERATED', vars);
       await this.mail.send({
         type: 'PROFORMA',
         toEmail: proformaContact.email,
-        subject: `Proforma invoice ${proforma.proformaNumber} — ${tenant.name}`,
-        body: `A proforma invoice for ${input.billingPeriod} has been generated for ${tenant.name}. Estimated total: ₹${estimatedTotal}.`,
+        subject: templated?.subject ?? `Proforma invoice ${proforma.proformaNumber} — ${tenant.name}`,
+        body:
+          templated?.body ??
+          `A proforma invoice for ${input.billingPeriod} has been generated for ${tenant.name}. Estimated total: ₹${estimatedTotal}.`,
+        details: [
+          { label: 'Proforma number', value: proforma.proformaNumber },
+          { label: 'Billing period', value: input.billingPeriod },
+          { label: 'Customer', value: tenant.name },
+          { label: 'Estimated total', value: `₹${estimatedTotal}` },
+        ],
         tenantId: tenant.id,
         proformaId: proforma.id,
         dedupeKey: `PROFORMA-${proforma.id}`,
@@ -280,6 +297,61 @@ export class ProformasService {
     });
 
     return this.getById(id);
+  }
+
+  async sendEmail(id: string, adminId: string) {
+    const proforma = await this.prisma.proformaInvoice.findUnique({
+      where: { id },
+      include: { tenant: { include: { contacts: true } } },
+    });
+    if (!proforma || !proforma.tenant) throw new NotFoundException('Proforma not found.');
+
+    const contact =
+      proforma.tenant.contacts.find((c) => c.receivesInvoices) ?? proforma.tenant.contacts[0] ?? null;
+    if (!contact?.email) {
+      throw new BadRequestException('This customer has no contact email on file.');
+    }
+
+    const resendVars = {
+      proformaNumber: proforma.proformaNumber,
+      customerName: proforma.tenant.name,
+      billingPeriod: proforma.billingPeriod,
+      estimatedTotal: String(proforma.estimatedTotal),
+    };
+    const resendTemplated = await this.templateDefinitions.render('PROFORMA_GENERATED', resendVars);
+
+    const emailLog = await this.mail.send({
+      type: 'PROFORMA',
+      toEmail: contact.email,
+      subject: resendTemplated?.subject ?? `Proforma invoice ${proforma.proformaNumber} — ${proforma.tenant.name}`,
+      body:
+        resendTemplated?.body ??
+        `A proforma invoice for ${proforma.billingPeriod} has been generated for ${proforma.tenant.name}. Estimated total: ₹${proforma.estimatedTotal}.`,
+      details: [
+        { label: 'Proforma number', value: proforma.proformaNumber },
+        { label: 'Billing period', value: proforma.billingPeriod },
+        { label: 'Customer', value: proforma.tenant.name },
+        { label: 'Estimated total', value: `₹${proforma.estimatedTotal}` },
+      ],
+      tenantId: proforma.tenantId,
+      proformaId: proforma.id,
+      dedupeKey: `PROFORMA-RESEND-${proforma.id}-${Date.now()}`,
+    });
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'EMAIL_SENT',
+      entityType: 'ProformaInvoice',
+      entityId: proforma.id,
+      tenantId: proforma.tenantId,
+      after: { toEmail: contact.email, status: emailLog.status },
+    });
+
+    if (emailLog.status === 'FAILED') {
+      throw new BadRequestException(emailLog.errorMessage ?? 'Could not send the email.');
+    }
+
+    return { status: emailLog.status, toEmail: contact.email };
   }
 
   async cancel(id: string, reason: string) {
@@ -439,11 +511,31 @@ export class ProformasService {
       proforma.tenant.contacts.find((c) => c.receivesInvoices) ?? proforma.tenant.contacts[0] ?? null;
     if (invoiceContact?.email) {
       const issuedInvoice = await this.prisma.invoice.findUnique({ where: { id: invoiceId } });
+      const invoiceVars = {
+        invoiceNumber: issuedInvoice?.invoiceNumber ?? '—',
+        customerName: proforma.tenant.name,
+        billingPeriod: proforma.billingPeriod,
+        totalDue: String(proforma.estimatedTotal),
+        dueDate: issuedInvoice?.dueDate?.toISOString().slice(0, 10) ?? '—',
+      };
+      const invoiceTemplated = await this.templateDefinitions.render('INVOICE_ISSUED', invoiceVars);
       await this.mail.send({
         type: 'INVOICE',
         toEmail: invoiceContact.email,
-        subject: `Invoice ${issuedInvoice?.invoiceNumber} — ${proforma.tenant.name}`,
-        body: `Invoice ${issuedInvoice?.invoiceNumber} for ${proforma.billingPeriod} has been issued to ${proforma.tenant.name}. Total due: ₹${proforma.estimatedTotal}.`,
+        subject: invoiceTemplated?.subject ?? `Invoice ${issuedInvoice?.invoiceNumber} — ${proforma.tenant.name}`,
+        body:
+          invoiceTemplated?.body ??
+          `Invoice ${issuedInvoice?.invoiceNumber} for ${proforma.billingPeriod} has been issued to ${proforma.tenant.name}. Total due: ₹${proforma.estimatedTotal}.`,
+        details: [
+          { label: 'Invoice number', value: issuedInvoice?.invoiceNumber ?? '—' },
+          { label: 'Billing period', value: proforma.billingPeriod },
+          { label: 'Customer', value: proforma.tenant.name },
+          { label: 'Total due', value: `₹${proforma.estimatedTotal}` },
+          ...(issuedInvoice?.dueDate
+            ? [{ label: 'Due date', value: issuedInvoice.dueDate.toISOString().slice(0, 10) }]
+            : []),
+        ],
+        amountDue: Number(issuedInvoice?.totalAmount ?? proforma.estimatedTotal),
         tenantId: proforma.tenantId,
         invoiceId,
         dedupeKey: `INVOICE-${invoiceId}`,

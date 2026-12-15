@@ -13,6 +13,7 @@ export interface AppSettings {
   invoicePrefix: string;
   receiptPrefix: string;
   logoUrl: string;
+  qrCodeUrl: string;
   bankAccountName: string;
   bankAccountNumber: string;
   bankIfsc: string;
@@ -37,6 +38,7 @@ const DEFAULTS: AppSettings = {
   invoicePrefix: 'CN',
   receiptPrefix: 'RCPT',
   logoUrl: '',
+  qrCodeUrl: '',
   bankAccountName: '',
   bankAccountNumber: '',
   bankIfsc: '',
