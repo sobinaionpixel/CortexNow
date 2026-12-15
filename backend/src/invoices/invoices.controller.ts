@@ -1,11 +1,16 @@
-import { Body, Controller, Get, Param, Post } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { CurrentUser } from '@nestjs/authentication';
 import type { AuthUser } from '../auth/credentials.service.js';
 import { InvoicesService } from './invoices.service.js';
+import { InvoicePdfService } from './invoice-pdf.service.js';
 
 @Controller('invoices')
 export class InvoicesController {
-  constructor(private readonly invoices: InvoicesService) {}
+  constructor(
+    private readonly invoices: InvoicesService,
+    private readonly invoicePdf: InvoicePdfService,
+  ) {}
 
   @Get()
   list() {
@@ -15,6 +20,18 @@ export class InvoicesController {
   @Get(':id')
   getById(@Param('id') id: string) {
     return this.invoices.getById(id);
+  }
+
+  @Get(':id/pdf')
+  async downloadPdf(@Param('id') id: string, @Res() response: Response) {
+    const pdf = await this.invoicePdf.generate(id);
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${pdf.filename}"`,
+      'Content-Length': pdf.buffer.length.toString(),
+      'Cache-Control': 'private, no-store',
+    });
+    response.send(pdf.buffer);
   }
 
   @Post(':id/cancel')
