@@ -149,7 +149,7 @@ export default function SchoolsPage() {
                   label: "Subscription",
                   render: (r) =>
                     r.activeSubscription
-                      ? `${r.activeSubscription.planName} · ${r.activeSubscription.studentCount} students`
+                      ? `${r.activeSubscription.planName} · ${r.activeSubscription.studentCount}`
                       : "—",
                 },
                 {

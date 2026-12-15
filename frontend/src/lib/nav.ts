@@ -14,6 +14,7 @@ import {
   ShieldCheck,
   Receipt,
   Mail,
+  FileCode,
   Bell,
   BarChart3,
   ScrollText,
@@ -74,6 +75,7 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "Communication",
     items: [
       { label: "Email Logs", href: "/emails", icon: Mail },
+      { label: "Email Templates", href: "/emails/templates", icon: FileCode },
       { label: "Notifications & Reminders", href: "/emails/reminders", icon: Bell },
     ],
   },

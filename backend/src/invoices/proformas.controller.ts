@@ -36,6 +36,11 @@ export class ProformasController {
     return this.proformas.confirm(id, user.id);
   }
 
+  @Post(':id/send-email')
+  sendEmail(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.proformas.sendEmail(id, user.id);
+  }
+
   @Post(':id/cancel')
   cancel(@Param('id') id: string, @Body() body: { reason?: string }, @CurrentUser() user: AuthUser) {
     return this.proformas.cancel(id, body?.reason, user.id);
