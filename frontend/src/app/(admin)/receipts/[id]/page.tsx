@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch, ApiError, getToken } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
 
@@ -57,6 +57,7 @@ export default function ReceiptDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
   const [pdfError, setPdfError] = useState<string | null>(null);
+  const filter = useDataTableFilter();
 
   useEffect(() => {
     apiFetch<ReceiptDetail>(`/receipts/${id}`)
@@ -155,12 +156,24 @@ export default function ReceiptDetailPage() {
         </Card>
       </section>
 
+      <div className="mt-6">
+        <DataTableToolbar
+          rows={receipt.items}
+          filter={filter}
+          dateFilter={false}
+          columns={[
+            { label: "Invoice #", render: (r) => r.invoiceNumber ?? "—" },
+          ]}
+        />
+      </div>
+
       <section className="mt-6">
         <Card title="Applied to invoices">
           <DataTable
             rows={receipt.items}
             rowKey={(row, idx) => row.invoiceNumber ?? idx}
             empty="No invoice lines on this receipt."
+            filter={filter}
             columns={[
               { label: "Invoice #", render: (r) => r.invoiceNumber ?? "—" },
               { label: "Amount applied", render: (r) => formatCurrency(r.amount), align: "right" },
@@ -168,6 +181,7 @@ export default function ReceiptDetailPage() {
             ]}
           />
         </Card>
+        <DataTablePagination filter={filter} />
       </section>
     </div>
   );

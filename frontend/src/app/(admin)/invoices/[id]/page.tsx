@@ -6,7 +6,7 @@ import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface InvoiceItem {
   id: string;
@@ -77,6 +77,9 @@ export default function InvoiceDetailPage() {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const itemsFilter = useDataTableFilter();
+  const paymentsFilter = useDataTableFilter();
+  const receiptsFilter = useDataTableFilter();
 
   const load = useCallback(() => {
     apiFetch<InvoiceDetail>(`/invoices/${id}`)
@@ -165,11 +168,18 @@ export default function InvoiceDetailPage() {
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
+          <DataTableToolbar
+            rows={invoice.items}
+            filter={itemsFilter}
+            dateFilter={false}
+            columns={[{ label: "Description", render: (r) => r.description }]}
+          />
           <Card title="Line items">
             <DataTable
               rows={invoice.items}
               rowKey={(row) => row.id}
               empty="No items."
+              filter={itemsFilter}
               columns={[
                 { label: "Description", render: (r) => r.description },
                 { label: "Qty", render: (r) => r.quantity, align: "right" },
@@ -203,6 +213,7 @@ export default function InvoiceDetailPage() {
               </div>
             </div>
           </Card>
+          <DataTablePagination filter={itemsFilter} />
         </div>
 
         <Card title="Balance">
@@ -216,39 +227,64 @@ export default function InvoiceDetailPage() {
       </section>
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title={`Payments (${invoice.payments.length})`}>
-          <DataTable
+        <div>
+          <DataTableToolbar
             rows={invoice.payments}
-            rowKey={(row) => row.id}
-            empty="No payments recorded yet."
+            filter={paymentsFilter}
             columns={[
               { label: "Date", render: (r) => formatDate(r.paymentDate) },
               { label: "Ref", render: (r) => r.transactionRef },
-              { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
-              { label: "Amount", render: (r) => formatCurrency(r.amountSubmitted), align: "right" },
+              { label: "Status", render: (r) => r.status },
             ]}
           />
-        </Card>
+          <Card title={`Payments (${invoice.payments.length})`}>
+            <DataTable
+              rows={invoice.payments}
+              rowKey={(row) => row.id}
+              empty="No payments recorded yet."
+              filter={paymentsFilter}
+              columns={[
+                { label: "Date", render: (r) => formatDate(r.paymentDate) },
+                { label: "Ref", render: (r) => r.transactionRef },
+                { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+                { label: "Amount", render: (r) => formatCurrency(r.amountSubmitted), align: "right" },
+              ]}
+            />
+          </Card>
+          <DataTablePagination filter={paymentsFilter} />
+        </div>
 
-        <Card title={`Receipts (${invoice.receipts.length})`}>
-          <DataTable
+        <div>
+          <DataTableToolbar
             rows={invoice.receipts}
-            rowKey={(row) => row.id}
-            empty="No receipts issued yet."
+            filter={receiptsFilter}
             columns={[
-              {
-                label: "Receipt #",
-                render: (r) => (
-                  <Link href={`/receipts/${r.id}`} className="font-medium text-zinc-900 hover:underline">
-                    {r.receiptNumber}
-                  </Link>
-                ),
-              },
+              { label: "Receipt #", render: (r) => r.receiptNumber },
               { label: "Date", render: (r) => formatDate(r.receiptDate) },
-              { label: "Amount", render: (r) => formatCurrency(r.amount), align: "right" },
             ]}
           />
-        </Card>
+          <Card title={`Receipts (${invoice.receipts.length})`}>
+            <DataTable
+              rows={invoice.receipts}
+              rowKey={(row) => row.id}
+              empty="No receipts issued yet."
+              filter={receiptsFilter}
+              columns={[
+                {
+                  label: "Receipt #",
+                  render: (r) => (
+                    <Link href={`/receipts/${r.id}`} className="font-medium text-zinc-900 hover:underline">
+                      {r.receiptNumber}
+                    </Link>
+                  ),
+                },
+                { label: "Date", render: (r) => formatDate(r.receiptDate) },
+                { label: "Amount", render: (r) => formatCurrency(r.amount), align: "right" },
+              ]}
+            />
+          </Card>
+          <DataTablePagination filter={receiptsFilter} />
+        </div>
       </section>
     </div>
   );

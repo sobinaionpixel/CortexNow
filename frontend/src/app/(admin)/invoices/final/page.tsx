@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 import { PrintButton } from "@/components/ui/PrintButton";
 
 interface InvoiceRow {
@@ -38,6 +38,7 @@ export default function FinalInvoicesPage() {
   const router = useRouter();
   const [invoices, setInvoices] = useState<InvoiceRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const filter = useDataTableFilter();
 
   useEffect(() => {
     apiFetch<InvoiceRow[]>("/invoices")
@@ -63,6 +64,22 @@ export default function FinalInvoicesPage() {
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
+      {invoices && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={invoices}
+            filter={filter}
+            columns={[
+              { label: "Invoice #", render: (r) => r.invoiceNumber ?? "—" },
+              { label: "School", render: (r) => r.schoolName },
+              { label: "Period", render: (r) => r.billingPeriod },
+              { label: "Status", render: (r) => r.status },
+              { label: "Due", render: (r) => formatDate(r.dueDate) },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={invoices ? `${invoices.length} invoices` : "Invoices"}>
           {invoices === null ? (
@@ -72,6 +89,7 @@ export default function FinalInvoicesPage() {
               rows={invoices}
               rowKey={(row) => row.id}
               empty="No invoices issued yet."
+              filter={filter}
               columns={[
                 {
                   label: "Invoice #",
@@ -92,6 +110,7 @@ export default function FinalInvoicesPage() {
             />
           )}
         </Card>
+        {invoices && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

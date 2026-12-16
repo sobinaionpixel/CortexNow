@@ -6,7 +6,7 @@ import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface ProformaItem {
   id: string;
@@ -47,6 +47,7 @@ export default function ProformaDetailPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [taxReviewed, setTaxReviewed] = useState(false);
+  const filter = useDataTableFilter();
 
   const load = useCallback(() => {
     apiFetch<ProformaDetail>(`/proformas/${id}`)
@@ -181,12 +182,24 @@ export default function ProformaDetailPage() {
         </p>
       )}
 
+      <div className="mt-6">
+        <DataTableToolbar
+          rows={proforma.items}
+          filter={filter}
+          dateFilter={false}
+          columns={[
+            { label: "Description", render: (r) => r.description },
+          ]}
+        />
+      </div>
+
       <section className="mt-6">
         <Card title="Line items">
           <DataTable
             rows={proforma.items}
             rowKey={(row) => row.id}
             empty="No items."
+            filter={filter}
             columns={[
               { label: "Description", render: (r) => r.description },
               { label: "Qty", render: (r) => r.quantity, align: "right" },
@@ -209,6 +222,7 @@ export default function ProformaDetailPage() {
             </div>
           </div>
         </Card>
+        <DataTablePagination filter={filter} />
       </section>
     </div>
   );

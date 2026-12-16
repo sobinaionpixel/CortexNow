@@ -7,7 +7,7 @@ import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 import { PrintButton } from "@/components/ui/PrintButton";
 
 interface ProformaRow {
@@ -65,6 +65,7 @@ export default function InvoiceManagementPage() {
   }, [router]);
 
   const pending = proformas?.filter((p) => p.status === "GENERATED" || p.status === "CONFIRMED") ?? [];
+  const invoiceFilter = useDataTableFilter();
 
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
@@ -117,6 +118,22 @@ export default function InvoiceManagementPage() {
         </Card>
       </div>
 
+      {invoices && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={invoices}
+            filter={invoiceFilter}
+            columns={[
+              { label: "Invoice #", render: (r) => r.invoiceNumber ?? "—" },
+              { label: "School", render: (r) => r.schoolName },
+              { label: "Period", render: (r) => r.billingPeriod },
+              { label: "Status", render: (r) => r.status },
+              { label: "Due", render: (r) => formatDate(r.dueDate) },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={invoices ? `All invoices (${invoices.length})` : "All invoices"}>
           {invoices === null ? (
@@ -126,6 +143,7 @@ export default function InvoiceManagementPage() {
               rows={invoices}
               rowKey={(row) => row.id}
               empty="No invoices issued yet."
+              filter={invoiceFilter}
               columns={[
                 {
                   label: "Invoice #",
@@ -144,6 +162,7 @@ export default function InvoiceManagementPage() {
             />
           )}
         </Card>
+        {invoices && <DataTablePagination filter={invoiceFilter} />}
       </div>
     </div>
   );

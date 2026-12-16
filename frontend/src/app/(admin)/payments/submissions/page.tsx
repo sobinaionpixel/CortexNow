@@ -7,7 +7,7 @@ import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 import { PrintButton } from "@/components/ui/PrintButton";
 
 interface InvoiceOption {
@@ -53,6 +53,7 @@ export default function PaymentSubmissionsPage() {
   const searchParams = useSearchParams();
 
   const [payments, setPayments] = useState<PaymentRow[] | null>(null);
+  const filter = useDataTableFilter();
   const [invoices, setInvoices] = useState<InvoiceOption[]>([]);
   const [methods, setMethods] = useState<PaymentMethodOption[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -265,6 +266,22 @@ export default function PaymentSubmissionsPage() {
         </div>
       )}
 
+      {payments && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={payments}
+            filter={filter}
+            columns={[
+              { label: "School", render: (r) => r.schoolName },
+              { label: "Invoice", render: (r) => r.invoiceNumber },
+              { label: "Ref", render: (r) => r.transactionRef },
+              { label: "Date", render: (r) => formatDate(r.paymentDate) },
+              { label: "Status", render: (r) => r.status },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card
           title={payments ? `${payments.length} payments` : "Payments"}
@@ -281,6 +298,7 @@ export default function PaymentSubmissionsPage() {
               rows={payments}
               rowKey={(row) => row.id}
               empty="No payments recorded yet."
+              filter={filter}
               columns={[
                 { label: "School", render: (r) => r.schoolName },
                 { label: "Invoice", render: (r) => r.invoiceNumber },
@@ -304,6 +322,7 @@ export default function PaymentSubmissionsPage() {
             />
           )}
         </Card>
+        {payments && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

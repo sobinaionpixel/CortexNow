@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 import { BackButton } from "@/components/ui/BackButton";
 
 interface CategoryRow {
@@ -28,6 +28,7 @@ export default function CustomerCategoriesPage() {
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const filter = useDataTableFilter();
 
   const load = useCallback(() => {
     apiFetch<CategoryRow[]>("/customer-categories")
@@ -182,6 +183,20 @@ export default function CustomerCategoriesPage() {
         </div>
       )}
 
+      {categories && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={categories}
+            filter={filter}
+            dateFilter={false}
+            columns={[
+              { label: "Name", render: (r) => r.name },
+              { label: "Description", render: (r) => r.description ?? "—" },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={categories ? `${categories.length} categories` : "Categories"}>
           {categories === null ? (
@@ -191,6 +206,7 @@ export default function CustomerCategoriesPage() {
               rows={categories}
               rowKey={(row) => row.id}
               empty="No customer categories yet."
+              filter={filter}
               columns={[
                 { label: "Name", render: (r) => <span className="font-medium text-zinc-900">{r.name}</span> },
                 { label: "Description", render: (r) => r.description ?? "—" },
@@ -220,6 +236,7 @@ export default function CustomerCategoriesPage() {
             />
           )}
         </Card>
+        {categories && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

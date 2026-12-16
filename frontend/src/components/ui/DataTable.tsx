@@ -1,7 +1,57 @@
 "use client";
 
-import { isValidElement, useState, type Key, type ReactNode } from "react";
+import { isValidElement, useEffect, useState, type Key, type ReactNode } from "react";
 import { CalendarDays, Search, X } from "lucide-react";
+
+// ─── Controlled filter state (use when toolbar lives outside the Card) ────────
+
+export interface DataTableStats {
+  matchCount: number;
+  rowCount: number;
+  pageCount: number;
+  first: number;
+  last: number;
+}
+
+export interface DataTableFilter {
+  query: string;
+  from: string;
+  to: string;
+  dateLabel: string;
+  page: number;
+  setQuery: (v: string) => void;
+  setFrom: (v: string) => void;
+  setTo: (v: string) => void;
+  setDateLabel: (v: string) => void;
+  setPage: (v: number) => void;
+  clearFilters: () => void;
+  stats: DataTableStats | null;
+  setStats: (s: DataTableStats) => void;
+}
+
+export function useDataTableFilter(): DataTableFilter {
+  const [query, setQueryRaw] = useState("");
+  const [from, setFromRaw] = useState("");
+  const [to, setToRaw] = useState("");
+  const [dateLabel, setDateLabelRaw] = useState("");
+  const [page, setPage] = useState(0);
+  const [stats, setStats] = useState<DataTableStats | null>(null);
+
+  const change = (set: (v: string) => void, value: string) => {
+    set(value);
+    setPage(0);
+  };
+
+  return {
+    query, from, to, dateLabel, page, stats, setStats,
+    setQuery: (v) => change(setQueryRaw, v),
+    setFrom: (v) => change(setFromRaw, v),
+    setTo: (v) => change(setToRaw, v),
+    setDateLabel: (v) => change(setDateLabelRaw, v),
+    setPage,
+    clearFilters: () => { setQueryRaw(""); setFromRaw(""); setToRaw(""); setPage(0); },
+  };
+}
 
 export interface DataTableColumn<T> {
   label: string;
@@ -81,10 +131,140 @@ function showDay(day: string) {
   );
 }
 
+// ─── Standalone toolbar (render outside the Card) ────────────────────────────
+
+export function DataTableToolbar<T>({
+  rows,
+  columns,
+  filter,
+  pageSize = PAGE_SIZE,
+  dateFilter = true,
+}: {
+  rows: T[];
+  columns: DataTableColumn<T>[];
+  filter: DataTableFilter;
+  pageSize?: number;
+  dateFilter?: boolean;
+}) {
+  const { query, from, to, dateLabel, setQuery, setFrom, setTo, setDateLabel, clearFilters } = filter;
+  const hasControls = rows.length > pageSize;
+  const dateColumns = dateFilter ? columns.filter((col) => col.label && isDateColumn(col, rows)) : [];
+  const dateColumn = dateColumns.find((col) => col.label === dateLabel) ?? dateColumns[0];
+  const filteringDates = Boolean(dateColumn && (from || to));
+
+  const fieldShell =
+    "rounded-lg border border-zinc-200 bg-zinc-50 transition focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-indigo-100";
+  const dateInput = "bg-transparent py-2 text-sm text-zinc-700 focus:outline-none";
+
+  if (!hasControls && !dateColumn) return null;
+
+  return (
+    <div className="mb-4 flex flex-wrap items-center gap-3 print:hidden">
+      {hasControls && (
+        <div className={`flex min-w-56 flex-1 items-center gap-2 px-3 sm:max-w-sm ${fieldShell}`}>
+          <Search className="h-4 w-4 shrink-0 text-zinc-400" />
+          <input
+            type="search"
+            aria-label="Search this list"
+            placeholder="Search this list…"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            className="w-full bg-transparent py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
+          />
+          {query && (
+            <button type="button" aria-label="Clear search" onClick={() => setQuery("")}
+              className="rounded-full p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+      )}
+      {dateColumn && (
+        <div role="group" aria-label="Filter by date"
+          className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 ${fieldShell}`}>
+          <CalendarDays className="h-4 w-4 shrink-0 text-zinc-400" />
+          {dateColumns.length > 1 && (
+            <select aria-label="Date to filter by" value={dateColumn.label}
+              onChange={(e) => setDateLabel(e.target.value)}
+              className={`font-medium ${dateInput}`}>
+              {dateColumns.map((col) => (
+                <option key={col.label} value={col.label}>{col.label}</option>
+              ))}
+            </select>
+          )}
+          <label className="flex items-center gap-1.5 text-xs text-zinc-500">
+            From
+            <input type="date" aria-label="From date" value={from} max={to || undefined}
+              onChange={(e) => setFrom(e.target.value)} className={dateInput} />
+          </label>
+          <label className="flex items-center gap-1.5 text-xs text-zinc-500">
+            To
+            <input type="date" aria-label="To date" value={to} min={from || undefined}
+              onChange={(e) => setTo(e.target.value)} className={dateInput} />
+          </label>
+        </div>
+      )}
+      {(query || filteringDates) && (
+        <button type="button" onClick={clearFilters}
+          className="rounded-lg px-2 py-2 text-xs font-medium text-indigo-600 hover:bg-indigo-50">
+          Clear filters
+        </button>
+      )}
+    </div>
+  );
+}
+
+// ─── Standalone pagination (render outside the Card) ─────────────────────────
+
+export function DataTablePagination({
+  filter,
+  pageSize = PAGE_SIZE,
+}: {
+  filter: DataTableFilter;
+  pageSize?: number;
+}) {
+  const { page, setPage, stats } = filter;
+  if (!stats || stats.matchCount === 0) return null;
+
+  const { matchCount, rowCount, pageCount, first, last } = stats;
+  const current = Math.min(page, pageCount - 1);
+
+  if (matchCount <= pageSize) return null;
+
+  const pagerButton =
+    "rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40";
+
+  return (
+    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
+      <p className="text-xs text-zinc-500">
+        Showing {first + 1}–{last} of {matchCount}
+        {matchCount < rowCount && ` (filtered from ${rowCount})`}
+      </p>
+      <div className="flex items-center gap-2">
+        <button type="button" onClick={() => setPage(current - 1)} disabled={current === 0} className={pagerButton}>
+          Previous
+        </button>
+        <span className="text-xs text-zinc-500">
+          Page {current + 1} of {pageCount}
+        </span>
+        <button type="button" onClick={() => setPage(current + 1)} disabled={current >= pageCount - 1} className={pagerButton}>
+          Next
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── Main DataTable ───────────────────────────────────────────────────────────
+
 /**
  * A From/To filter appears automatically when a column shows dates, and lists
  * longer than one page also get a search box and pagination, so a new screen
  * needs no extra code. Printing includes every matching row.
+ *
+ * Pass `filter` (from `useDataTableFilter`) to move the toolbar outside the
+ * component — render `<DataTableToolbar>` wherever you want and the table
+ * itself will just show rows + pagination.
  */
 export function DataTable<T>({
   rows,
@@ -93,6 +273,7 @@ export function DataTable<T>({
   rowKey,
   pageSize = PAGE_SIZE,
   dateFilter = true,
+  filter: externalFilter,
 }: {
   rows: T[];
   columns: DataTableColumn<T>[];
@@ -101,16 +282,29 @@ export function DataTable<T>({
   pageSize?: number;
   /** Turn off on a screen that already has its own date filter. */
   dateFilter?: boolean;
+  /** When provided the internal toolbar is hidden; use DataTableToolbar outside instead. */
+  filter?: DataTableFilter;
 }) {
-  const [query, setQuery] = useState("");
-  const [from, setFrom] = useState("");
-  const [to, setTo] = useState("");
-  const [dateLabel, setDateLabel] = useState("");
-  const [page, setPage] = useState(0);
+  const [queryInternal, setQueryInternal] = useState("");
+  const [fromInternal, setFromInternal] = useState("");
+  const [toInternal, setToInternal] = useState("");
+  const [dateLabelInternal, setDateLabelInternal] = useState("");
+  const [pageInternal, setPageInternal] = useState(0);
 
-  if (rows.length === 0) {
-    return <p className="py-4 text-center text-sm text-zinc-400">{empty}</p>;
-  }
+  const controlled = externalFilter !== undefined;
+
+  const query = controlled ? externalFilter.query : queryInternal;
+  const from = controlled ? externalFilter.from : fromInternal;
+  const to = controlled ? externalFilter.to : toInternal;
+  const dateLabel = controlled ? externalFilter.dateLabel : dateLabelInternal;
+  const page = controlled ? externalFilter.page : pageInternal;
+
+  const setQuery = controlled ? externalFilter.setQuery : (v: string) => { setQueryInternal(v); setPageInternal(0); };
+  const setFrom = controlled ? externalFilter.setFrom : (v: string) => { setFromInternal(v); setPageInternal(0); };
+  const setTo = controlled ? externalFilter.setTo : (v: string) => { setToInternal(v); setPageInternal(0); };
+  const setDateLabel = controlled ? externalFilter.setDateLabel : (v: string) => { setDateLabelInternal(v); setPageInternal(0); };
+  const setPage = controlled ? externalFilter.setPage : setPageInternal;
+  const clearFilters = controlled ? externalFilter.clearFilters : () => { setQueryInternal(""); setFromInternal(""); setToInternal(""); setPageInternal(0); };
 
   const hasControls = rows.length > pageSize;
   const terms = hasControls ? query.toLowerCase().split(/\s+/).filter(Boolean) : [];
@@ -141,20 +335,15 @@ export function DataTable<T>({
   const current = Math.min(page, pageCount - 1);
   const first = current * pageSize;
   const last = Math.min(first + pageSize, matches.length);
+
+  // Publish pagination stats to the external filter so DataTablePagination can render them.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (controlled) {
+      externalFilter.setStats({ matchCount: matches.length, rowCount: rows.length, pageCount, first, last });
+    }
+  }, [controlled, matches.length, rows.length, pageCount, first, last]);
   const filtered = terms.length > 0 || filteringDates;
-
-  /** Applies a filter change and goes back to the first page. */
-  const change = (set: (value: string) => void, value: string) => {
-    set(value);
-    setPage(0);
-  };
-
-  const clearFilters = () => {
-    setQuery("");
-    setFrom("");
-    setTo("");
-    setPage(0);
-  };
 
   const fieldShell =
     "rounded-lg border border-zinc-200 bg-zinc-50 transition focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-indigo-100";
@@ -162,9 +351,13 @@ export function DataTable<T>({
   const pagerButton =
     "rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-40";
 
+  if (rows.length === 0) {
+    return <p className="py-4 text-center text-sm text-zinc-400">{empty}</p>;
+  }
+
   return (
     <div>
-      {(hasControls || dateColumn) && (
+      {!controlled && (hasControls || dateColumn) && (
         <div className="mb-4 flex flex-wrap items-center gap-3 print:hidden">
           {hasControls && (
             <div className={`flex min-w-56 flex-1 items-center gap-2 px-3 sm:max-w-sm ${fieldShell}`}>
@@ -174,14 +367,14 @@ export function DataTable<T>({
                 aria-label="Search this list"
                 placeholder="Search this list…"
                 value={query}
-                onChange={(e) => change(setQuery, e.target.value)}
+                onChange={(e) => setQuery(e.target.value)}
                 className="w-full bg-transparent py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:outline-none [&::-webkit-search-cancel-button]:appearance-none"
               />
               {query && (
                 <button
                   type="button"
                   aria-label="Clear search"
-                  onClick={() => change(setQuery, "")}
+                  onClick={() => setQuery("")}
                   className="rounded-full p-0.5 text-zinc-400 hover:bg-zinc-200 hover:text-zinc-700"
                 >
                   <X className="h-3.5 w-3.5" />
@@ -197,11 +390,11 @@ export function DataTable<T>({
               className={`flex flex-wrap items-center gap-x-3 gap-y-1 px-3 ${fieldShell}`}
             >
               <CalendarDays className="h-4 w-4 shrink-0 text-zinc-400" />
-              {dateColumns.length > 1 ? (
+              {dateColumns.length > 1 && (
                 <select
                   aria-label="Date to filter by"
                   value={dateColumn.label}
-                  onChange={(e) => change(setDateLabel, e.target.value)}
+                  onChange={(e) => setDateLabel(e.target.value)}
                   className={`font-medium ${dateInput}`}
                 >
                   {dateColumns.map((col) => (
@@ -210,8 +403,6 @@ export function DataTable<T>({
                     </option>
                   ))}
                 </select>
-              ) : (
-                <span className="text-sm font-medium text-zinc-600">{dateColumn.label}</span>
               )}
               <label className="flex items-center gap-1.5 text-xs text-zinc-500">
                 From
@@ -220,7 +411,7 @@ export function DataTable<T>({
                   aria-label="From date"
                   value={from}
                   max={to || undefined}
-                  onChange={(e) => change(setFrom, e.target.value)}
+                  onChange={(e) => setFrom(e.target.value)}
                   className={dateInput}
                 />
               </label>
@@ -231,7 +422,7 @@ export function DataTable<T>({
                   aria-label="To date"
                   value={to}
                   min={from || undefined}
-                  onChange={(e) => change(setTo, e.target.value)}
+                  onChange={(e) => setTo(e.target.value)}
                   className={dateInput}
                 />
               </label>
@@ -299,7 +490,7 @@ export function DataTable<T>({
         </table>
       )}
 
-      {hasControls && matches.length > 0 && (
+      {!controlled && hasControls && matches.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <p className="text-xs text-zinc-500">
             Showing {first + 1}–{last} of {matches.length}

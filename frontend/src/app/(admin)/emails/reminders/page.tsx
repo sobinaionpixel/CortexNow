@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface OverdueRow {
   invoiceId: string;
@@ -36,6 +36,7 @@ export default function RemindersPage() {
   const [error, setError] = useState<string | null>(null);
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [result, setResult] = useState<Record<string, { status: string; errorMessage?: string | null }>>({});
+  const filter = useDataTableFilter();
 
   const load = useCallback(() => {
     apiFetch<OverdueRow[]>("/email-logs/overdue-reminders")
@@ -80,6 +81,20 @@ export default function RemindersPage() {
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
+      {rows && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={rows}
+            filter={filter}
+            columns={[
+              { label: "Invoice", render: (r) => r.invoiceNumber },
+              { label: "School", render: (r) => r.schoolName },
+              { label: "Due date", render: (r) => formatDate(r.dueDate) },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={rows ? `${rows.length} overdue invoices` : "Overdue invoices"}>
           {rows === null ? (
@@ -89,6 +104,7 @@ export default function RemindersPage() {
               rows={rows}
               rowKey={(row) => row.invoiceId}
               empty="No overdue invoices right now."
+              filter={filter}
               columns={[
                 { label: "Invoice", render: (r) => r.invoiceNumber },
                 { label: "School", render: (r) => r.schoolName },
@@ -124,6 +140,7 @@ export default function RemindersPage() {
             />
           )}
         </Card>
+        {rows && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

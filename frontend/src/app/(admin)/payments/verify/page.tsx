@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface PaymentRow {
   id: string;
@@ -36,6 +36,7 @@ export default function PaymentVerificationPage() {
   const [payments, setPayments] = useState<PaymentRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const filter = useDataTableFilter();
   const [actionError, setActionError] = useState<string | null>(null);
 
   function load() {
@@ -93,6 +94,22 @@ export default function PaymentVerificationPage() {
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
       {actionError && <p className="mt-6 rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">{actionError}</p>}
 
+      {payments && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={payments}
+            filter={filter}
+            columns={[
+              { label: "School", render: (r) => r.schoolName },
+              { label: "Invoice", render: (r) => r.invoiceNumber },
+              { label: "Ref", render: (r) => r.transactionRef },
+              { label: "Payer", render: (r) => r.payerName ?? "—" },
+              { label: "Date", render: (r) => formatDate(r.paymentDate) },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={payments ? `${payments.length} awaiting verification` : "Awaiting verification"}>
           {payments === null ? (
@@ -102,6 +119,7 @@ export default function PaymentVerificationPage() {
               rows={payments}
               rowKey={(row) => row.id}
               empty="Nothing waiting on verification."
+              filter={filter}
               columns={[
                 { label: "School", render: (r) => r.schoolName },
                 { label: "Invoice", render: (r) => r.invoiceNumber },
@@ -140,6 +158,7 @@ export default function PaymentVerificationPage() {
             />
           )}
         </Card>
+        {payments && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );
