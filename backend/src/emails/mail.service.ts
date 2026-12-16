@@ -7,7 +7,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { renderEmailTemplate, type EmailTemplateDetailRow, type RenderedEmail } from './email-templates.js';
 import type { EmailType } from '@prisma/client';
 
-export interface MailAttachment {
+interface Attachment {
   filename: string;
   content: Buffer;
   contentType: string;
@@ -27,7 +27,7 @@ interface SendInput {
   invoiceId?: string | null;
   receiptId?: string | null;
   dedupeKey?: string | null;
-  attachments?: MailAttachment[];
+  attachments?: Attachment[];
 }
 
 interface ZeptoConfig {
@@ -215,7 +215,7 @@ export class MailService {
     config: ZeptoConfig,
     toEmail: string,
     rendered: RenderedEmail,
-    attachments?: MailAttachment[],
+    attachments?: Attachment[],
   ): Promise<string | null> {
     const client = new SendMailClient({ url: config.url, token: config.token });
     const resp = await client.sendMail({
@@ -224,15 +224,11 @@ export class MailService {
       subject: rendered.subject,
       htmlbody: rendered.html,
       textbody: rendered.text,
-      ...(attachments?.length
-        ? {
-            attachments: attachments.map((a) => ({
-              name: a.filename,
-              mime_type: a.contentType,
-              content: a.content.toString('base64'),
-            })),
-          }
-        : {}),
+      attachments: attachments?.map((a) => ({
+        name: a.filename,
+        content: a.content.toString('base64'),
+        mime_type: a.contentType,
+      })),
     });
 
     return resp?.data?.[0]?.message_id ?? resp?.request_id ?? null;
