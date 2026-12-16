@@ -6,7 +6,6 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 import { SchoolForm, type SchoolFormData, type CategoryOption } from "@/components/schools/SchoolForm";
 
 interface PlanOption {
