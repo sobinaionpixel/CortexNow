@@ -1,9 +1,14 @@
-import { Controller, Get, Param } from '@nestjs/common';
+import { Controller, Get, Param, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { ReceiptsService } from './receipts.service.js';
+import { ReceiptPdfService } from './receipt-pdf.service.js';
 
 @Controller('receipts')
 export class ReceiptsController {
-  constructor(private readonly receipts: ReceiptsService) {}
+  constructor(
+    private readonly receipts: ReceiptsService,
+    private readonly receiptPdf: ReceiptPdfService,
+  ) {}
 
   @Get()
   list() {
@@ -13,5 +18,17 @@ export class ReceiptsController {
   @Get(':id')
   getById(@Param('id') id: string) {
     return this.receipts.getById(id);
+  }
+
+  @Get(':id/pdf')
+  async downloadPdf(@Param('id') id: string, @Res() response: Response) {
+    const pdf = await this.receiptPdf.generate(id);
+    response.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `attachment; filename="${pdf.filename}"`,
+      'Content-Length': pdf.buffer.length.toString(),
+      'Cache-Control': 'private, no-store',
+    });
+    response.send(pdf.buffer);
   }
 }
