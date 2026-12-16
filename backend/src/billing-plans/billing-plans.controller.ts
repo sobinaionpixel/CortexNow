@@ -12,8 +12,8 @@ export class BillingPlansController {
   ) {}
 
   @Get()
-  list() {
-    return this.plans.list();
+  list(@Query('group') group?: string) {
+    return this.plans.list(group);
   }
 
   @Get(':id')

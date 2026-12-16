@@ -89,7 +89,7 @@ async function main() {
     create: {
       code: 'STANDARD-MONTHLY',
       name: 'Standard Monthly',
-      description: 'Per-student monthly subscription, billed in arrears.',
+      description: 'Per-user monthly subscription, billed in arrears.',
       billingCycle: 'MONTHLY',
       defaultRate: 50,
       currency: 'INR',
@@ -339,7 +339,7 @@ async function main() {
         data: {
           invoiceId: invoice.id,
           itemType: 'SUBSCRIPTION',
-          description: `Subscription fee — ${studentCount} students x ₹${rate}`,
+          description: `Subscription fee — ${studentCount} users x ₹${rate}`,
           quantity: studentCount,
           unitPrice: rate,
           amount: grossAmount,

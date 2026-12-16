@@ -58,6 +58,11 @@ const ACTIONS = [
   "SETTINGS_UPDATED",
 ];
 
+/** Stored action codes keep their original names; only the label says "user". */
+function actionLabel(action: string) {
+  return action.replace(/^STUDENT_/, "USER_");
+}
+
 function formatDateTime(value: string) {
   return new Intl.DateTimeFormat("en-IN", {
     day: "2-digit",
@@ -129,7 +134,7 @@ export default function AuditLogsPage() {
           <option value="">All actions</option>
           {ACTIONS.map((a) => (
             <option key={a} value={a}>
-              {a}
+              {actionLabel(a)}
             </option>
           ))}
         </select>
@@ -161,7 +166,7 @@ export default function AuditLogsPage() {
               columns={[
                 { label: "When", render: (r) => formatDateTime(r.createdAt) },
                 { label: "Actor", render: (r) => r.actor },
-                { label: "Action", render: (r) => <span className="font-medium text-zinc-900">{r.action}</span> },
+                { label: "Action", render: (r) => <span className="font-medium text-zinc-900">{actionLabel(r.action)}</span> },
                 { label: "Entity", render: (r) => `${r.entityType} · ${r.entityId.slice(0, 8)}` },
                 { label: "School", render: (r) => r.schoolName ?? "—" },
                 { label: "Reason", render: (r) => r.reason ?? "—" },

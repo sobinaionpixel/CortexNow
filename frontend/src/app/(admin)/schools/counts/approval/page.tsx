@@ -94,7 +94,7 @@ export default function CountApprovalPage() {
         <div>
           <h1 className="text-2xl font-semibold text-zinc-900">Count Approval</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            A full audit history of every student count change, who made it and when.
+            A full audit history of every user count change, who made it and when.
           </p>
         </div>
         <Link
@@ -115,7 +115,7 @@ export default function CountApprovalPage() {
             <DataTable
               rows={changes}
               rowKey={(row) => row.id}
-              empty="No student count changes have been recorded yet."
+              empty="No user count changes have been recorded yet."
               columns={[
                 { label: "When", render: (r) => formatDateTime(r.createdAt) },
                 {

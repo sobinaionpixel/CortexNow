@@ -10,6 +10,7 @@ interface SchoolOption {
   name: string;
   status: string;
 }
+interface CatalogOption { id: string; name: string; code: string; chargeType: "ONE_TIME" | "RECURRING"; }
 
 function currentBillingPeriod() {
   const now = new Date();
@@ -19,8 +20,11 @@ function currentBillingPeriod() {
 export default function GenerateProformaPage() {
   const router = useRouter();
   const [schools, setSchools] = useState<SchoolOption[]>([]);
+  const [catalog, setCatalog] = useState<CatalogOption[]>([]);
 
   const [tenantId, setTenantId] = useState("");
+  const [planId, setPlanId] = useState("");
+  const [quantity, setQuantity] = useState("1");
   const [billingPeriod, setBillingPeriod] = useState(currentBillingPeriod());
   const [discountEnabled, setDiscountEnabled] = useState(false);
   const [discountType, setDiscountType] = useState<"PERCENTAGE" | "FIXED_AMOUNT">("PERCENTAGE");
@@ -33,6 +37,7 @@ export default function GenerateProformaPage() {
     apiFetch<SchoolOption[]>("/schools")
       .then((rows) => setSchools(rows.filter((s) => s.status === "ACTIVE")))
       .catch(() => {});
+    apiFetch<CatalogOption[]>("/plans").then((rows) => setCatalog(rows.filter((p) => p.chargeType === "ONE_TIME"))).catch(() => {});
   }, []);
 
   async function handleSubmit(e: FormEvent) {
@@ -62,6 +67,8 @@ export default function GenerateProformaPage() {
         method: "POST",
         body: JSON.stringify({
           tenantId,
+          ...(planId ? { planId } : {}),
+          ...(planId ? { quantity: Number(quantity) } : {}),
           billingPeriod,
           ...(discountEnabled
             ? { discountType, discountValue: Number(discountValue), discountReason: discountReason.trim() }
@@ -80,7 +87,7 @@ export default function GenerateProformaPage() {
     <div className="mx-auto w-full max-w-2xl flex-1 px-6 py-8">
       <h1 className="text-2xl font-semibold text-zinc-900">Generate Proforma Invoice</h1>
       <p className="mt-1 text-sm text-zinc-500">
-        Uses the school&apos;s approved student count and the rate in effect for the billing period.
+        Uses the school&apos;s approved user count and the rate in effect for the billing period.
       </p>
 
       <div className="mt-6">
@@ -102,6 +109,20 @@ export default function GenerateProformaPage() {
                   </option>
                 ))}
               </select>
+            </label>
+
+            {planId && <label className="block text-sm">
+              <span className="text-zinc-600">Quantity</span>
+              <input type="number" min={1} step="1" value={quantity} onChange={(e) => setQuantity(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
+            </label>}
+
+            <label className="block text-sm">
+              <span className="text-zinc-600">One-time catalog item (optional)</span>
+              <select value={planId} onChange={(e) => setPlanId(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
+                <option value="">Use the school&apos;s active subscription</option>
+                {catalog.map((item) => <option key={item.id} value={item.id}>{item.name} ({item.code})</option>)}
+              </select>
+              <span className="mt-1 block text-xs text-zinc-400">Select an item to invoice it without creating a recurring subscription.</span>
             </label>
 
             <label className="block text-sm">

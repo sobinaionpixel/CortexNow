@@ -6,6 +6,8 @@ import { ProformasService } from './proformas.service.js';
 
 interface GenerateBody {
   tenantId: string;
+  planId?: string;
+  quantity?: number;
   billingPeriod: string;
   discountType?: DiscountType;
   discountValue?: number;

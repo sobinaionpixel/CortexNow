@@ -18,6 +18,8 @@ import {
 
 interface GenerateProformaInput {
   tenantId: string;
+  planId?: string;
+  quantity?: number;
   billingPeriod: string;
   discountType?: DiscountType;
   discountValue?: number;
@@ -39,11 +41,19 @@ function gstStateCode(stateCode?: string | null, gstin?: string | null): string 
   return registration && GSTIN_PATTERN.test(registration) ? registration.slice(0, 2) : null;
 }
 
-function periodBounds(billingPeriod: string) {
+function periodBounds(billingPeriod: string, months = 1) {
   const [year, month] = billingPeriod.split('-').map(Number);
   const periodStart = new Date(Date.UTC(year, month - 1, 1));
-  const periodEnd = new Date(Date.UTC(year, month, 0));
+  const periodEnd = new Date(Date.UTC(year, month - 1 + months, 0));
   return { periodStart, periodEnd };
+}
+
+function cycleMonths(cycle: string, customIntervalMonths?: number | null) {
+  if (cycle === 'QUARTERLY') return 3;
+  if (cycle === 'HALF_YEARLY') return 6;
+  if (cycle === 'ANNUAL') return 12;
+  if (cycle === 'CUSTOM') return customIntervalMonths ?? 0;
+  return 1;
 }
 
 @Injectable()
@@ -123,14 +133,28 @@ export class ProformasService {
       throw new BadRequestException('Only an active school can be billed.');
     }
 
+    if (input.planId) {
+      const plan = await this.prisma.billingPlan.findUnique({ where: { id: input.planId } });
+      if (!plan) throw new NotFoundException('Catalog item not found.');
+      if (plan.chargeType !== 'ONE_TIME') {
+        throw new BadRequestException('Recurring catalog items must be billed through a subscription.');
+      }
+      return this.generateOneTime(input, tenant, plan, adminId);
+    }
+
     const subscription = await this.prisma.subscription.findFirst({
       where: { tenantId: input.tenantId, status: 'ACTIVE' },
       include: { plan: true },
       orderBy: { createdAt: 'desc' },
     });
     if (!subscription) throw new BadRequestException('This school has no active subscription.');
+    if (subscription.plan.chargeType !== 'RECURRING') {
+      throw new BadRequestException('One-time items cannot be billed through a recurring subscription.');
+    }
 
-    const { periodStart, periodEnd } = periodBounds(input.billingPeriod);
+    const months = cycleMonths(subscription.billingCycle, subscription.customIntervalMonths);
+    if (!months) throw new BadRequestException('The subscription custom billing interval is invalid.');
+    const { periodStart, periodEnd } = periodBounds(input.billingPeriod, months);
     if (periodEnd < subscription.agreementStart || periodStart > subscription.agreementEnd) {
       throw new BadRequestException('This billing period is outside the subscription agreement dates.');
     }
@@ -233,7 +257,7 @@ export class ProformasService {
           proformaId: created.id,
           proformaSchoolId: proformaSchool.id,
           itemType: 'SUBSCRIPTION',
-          description: `Subscription fee — ${studentCount} students @ ₹${ratePerStudent}/student`,
+          description: `Subscription fee — ${studentCount} users @ ₹${ratePerStudent}/user`,
           quantity: studentCount,
           unitPrice: ratePerStudent,
           amount: grossAmount,
@@ -338,6 +362,43 @@ export class ProformasService {
       });
     }
 
+    return this.getById(proforma.id);
+  }
+
+  private async generateOneTime(input: GenerateProformaInput, tenant: any, plan: any, adminId: string) {
+    const { periodStart, periodEnd } = periodBounds(input.billingPeriod);
+    const existing = await this.prisma.proformaInvoice.findFirst({
+      where: { tenantId: tenant.id, planId: plan.id, billingPeriod: input.billingPeriod, status: { notIn: ['CANCELLED', 'SUPERSEDED'] } },
+    });
+    if (existing) throw new BadRequestException(`A proforma already exists for this item and period (${existing.proformaNumber}).`);
+    const quantity = input.quantity === undefined ? 1 : Number(input.quantity);
+    if (!Number.isFinite(quantity) || quantity <= 0 || quantity > 1000000) {
+      throw new BadRequestException('Quantity must be greater than zero and no more than 1,000,000.');
+    }
+    const grossAmount = round2(quantity * Number(plan.defaultRate));
+    const gstRate = Number(plan.gstRate ?? 0);
+    const taxAmount = round2((grossAmount * gstRate) / 100);
+    const estimatedTotal = round2(grossAmount + taxAmount);
+    const proforma = await this.createOnce(() => this.prisma.$transaction(async (tx) => {
+      const seqValue = await this.sequences.next('PROFORMA', input.billingPeriod, tx);
+      const created = await tx.proformaInvoice.create({ data: {
+        proformaNumber: `PRO-${input.billingPeriod}-${String(seqValue).padStart(4, '0')}`,
+        billingAccountId: tenant.billingAccountId, tenantId: tenant.id, planId: plan.id,
+        billingScope: 'SINGLE_SCHOOL', billingPeriod: input.billingPeriod, periodStart, periodEnd,
+        status: 'GENERATED', grossAmount, discountAmount: 0, taxableAmount: grossAmount,
+        taxAmount, estimatedTotal, createdById: adminId,
+      }});
+      await tx.proformaItem.create({ data: {
+        proformaId: created.id, itemType: 'CATALOG_ITEM', description: plan.name,
+        quantity, unitPrice: plan.defaultRate, amount: grossAmount, sortOrder: 0,
+      }});
+      if (taxAmount > 0) await tx.proformaItem.create({ data: {
+        proformaId: created.id, itemType: 'TAX', description: `GST @ ${gstRate}%`,
+        quantity: 1, unitPrice: taxAmount, amount: taxAmount, sortOrder: 1,
+      }});
+      return created;
+    }));
+    await this.auditLog.record({ actorId: adminId, action: 'PROFORMA_GENERATED', entityType: 'ProformaInvoice', entityId: proforma.id, tenantId: tenant.id, after: { proformaNumber: proforma.proformaNumber, planId: plan.id, estimatedTotal } });
     return this.getById(proforma.id);
   }
 
@@ -465,6 +526,7 @@ export class ProformasService {
         items: { orderBy: { sortOrder: 'asc' } },
         invoice: true,
         schools: true,
+        plan: true,
       },
     });
     if (!proforma) throw new NotFoundException('Proforma not found.');
@@ -479,18 +541,16 @@ export class ProformasService {
     }
 
     const proformaSchool = proforma.schools[0];
-    if (!proformaSchool) throw new BadRequestException('This proforma has no school line to convert.');
-
-    const subscription = await this.prisma.subscription.findUnique({
-      where: { id: proformaSchool.subscriptionId },
-      include: { plan: true },
-    });
-    if (!subscription) throw new BadRequestException('The subscription for this proforma no longer exists.');
+    const subscription = proformaSchool
+      ? await this.prisma.subscription.findUnique({ where: { id: proformaSchool.subscriptionId }, include: { plan: true } })
+      : null;
+    const plan = proforma.plan ?? subscription?.plan;
+    if (!plan) throw new BadRequestException('The catalog item for this proforma no longer exists.');
 
     const tenant = proforma.tenant;
     const issueDate = new Date();
     const dueDate = new Date(issueDate);
-    dueDate.setUTCDate(dueDate.getUTCDate() + subscription.plan.dueDays);
+    dueDate.setUTCDate(dueDate.getUTCDate() + plan.dueDays);
 
     const company = await this.settings.getRaw();
     if (!company.companyName?.trim()) {
@@ -523,11 +583,13 @@ export class ProformasService {
       });
       if (claimed.count === 0) throw new BadRequestException('This proforma is no longer awaiting issue.');
 
-      const alreadyBilled = await tx.invoice.findFirst({
-        where: { tenantId: proforma.tenantId, billingPeriod: proforma.billingPeriod, status: { not: 'CANCELLED' } },
-      });
-      if (alreadyBilled) {
-        throw new BadRequestException(`This period is already billed on invoice ${alreadyBilled.invoiceNumber}.`);
+      if (!proforma.planId) {
+        const alreadyBilled = await tx.invoice.findFirst({
+          where: { tenantId: proforma.tenantId, billingPeriod: proforma.billingPeriod, status: { not: 'CANCELLED' } },
+        });
+        if (alreadyBilled) {
+          throw new BadRequestException(`This period is already billed on invoice ${alreadyBilled.invoiceNumber}.`);
+        }
       }
 
       const yearMonth = `${issueDate.getUTCFullYear()}${String(issueDate.getUTCMonth() + 1).padStart(2, '0')}`.slice(
@@ -572,9 +634,15 @@ export class ProformasService {
             pan: company.companyPan?.trim() || null,
             address: company.companyAddress?.trim() || null,
             state: company.companyState?.trim() || null,
+            bankAccountName: company.bankAccountName?.trim() || null,
+            bankName: company.bankName?.trim() || null,
+            bankAccountNumber: company.bankAccountNumber?.trim() || null,
+            bankIfsc: company.bankIfsc?.trim() || null,
+            upiVpa: company.upiVpa?.trim() || null,
+            logoUrl: company.logoUrl?.trim() || null,
           },
           placeOfSupply,
-          sacCode: subscription.plan.sacCode,
+          sacCode: plan.sacCode,
           taxReviewedAt: issueDate,
           taxReviewNote,
           issuedById: adminId,
@@ -582,7 +650,7 @@ export class ProformasService {
         },
       });
 
-      const invoiceSchool = await tx.invoiceSchool.create({
+      const invoiceSchool = proformaSchool && subscription ? await tx.invoiceSchool.create({
         data: {
           invoiceId: invoice.id,
           tenantId: tenant.id,
@@ -601,13 +669,13 @@ export class ProformasService {
           totalAmount: proforma.estimatedTotal,
           activeKey: `${subscription.id}:${proforma.periodStart.toISOString().slice(0, 10)}`,
         },
-      });
+      }) : null;
 
       for (const item of proforma.items) {
         await tx.invoiceItem.create({
           data: {
             invoiceId: invoice.id,
-            invoiceSchoolId: invoiceSchool.id,
+            invoiceSchoolId: invoiceSchool?.id ?? null,
             itemType: item.itemType,
             description: item.description,
             quantity: item.quantity,

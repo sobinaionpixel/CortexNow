@@ -56,7 +56,7 @@ export class BillingRatesService {
   async create(input: RateInput, adminId?: string) {
     if (!input.planId) throw new BadRequestException('A billing plan is required.');
     if (!input.ratePerStudent || Number(input.ratePerStudent) <= 0) {
-      throw new BadRequestException('Rate per student must be greater than zero.');
+      throw new BadRequestException('Rate per user must be greater than zero.');
     }
     if (!input.effectiveFrom) throw new BadRequestException('An effective-from date is required.');
     if (input.tenantId && input.billingAccountId) {
@@ -123,7 +123,7 @@ export class BillingRatesService {
 
     if (input.ratePerStudent !== undefined) {
       if (!input.ratePerStudent || Number(input.ratePerStudent) <= 0) {
-        throw new BadRequestException('Rate per student must be greater than zero.');
+        throw new BadRequestException('Rate per user must be greater than zero.');
       }
       data.ratePerStudent = input.ratePerStudent;
     }

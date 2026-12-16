@@ -8,7 +8,7 @@ const HOME = "/dashboard";
 /** Pages opened from the sidebar are top level, so there is nothing to go back up from. */
 const MENU_PAGES = new Set(
   NAV_SECTIONS.flatMap((section) =>
-    section.items.map((item) => item.href.split("?")[0]),
+    section.items.flatMap((item) => ("children" in item ? item.children : [item]).map((page) => page.href.split("?")[0])),
   ),
 );
 /** The sign-in page, and the root that redirects to it, are not places to go back to. */

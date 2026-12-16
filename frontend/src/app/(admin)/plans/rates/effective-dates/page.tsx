@@ -83,7 +83,7 @@ export default function EffectiveDatesPage() {
                   ),
                 },
                 { label: "Scope", render: (r) => (r.scope === "PLAN_WIDE" ? "All schools" : r.scopeName ?? "—") },
-                { label: "New rate / student", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
+                { label: "New rate / user", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
                 { label: "Takes effect", render: (r) => formatDate(r.effectiveFrom) },
               ]}
             />

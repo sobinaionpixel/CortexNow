@@ -6,7 +6,6 @@ import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 
 interface CategoryRow {
   id: string;
@@ -37,7 +36,7 @@ export default function CustomerCategoriesPage() {
           router.push("/login");
           return;
         }
-        setError(err instanceof ApiError ? err.message : "Could not load customer categories.");
+        setError(err instanceof ApiError ? err.message : "Could not load industry segments.");
       });
   }, [router]);
 
@@ -108,10 +107,9 @@ export default function CustomerCategoriesPage() {
 
   return (
     <div className="mx-auto w-full max-w-4xl flex-1 px-6 py-8">
-      <BackButton fallbackHref="/schools" />
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Customer Categories</h1>
+          <h1 className="text-2xl font-semibold text-zinc-900">Industry Segments</h1>
           <p className="mt-1 text-sm text-zinc-500">
             The industries CortexNow customers belong to — education, retail, healthcare and more.
           </p>
@@ -190,7 +188,7 @@ export default function CustomerCategoriesPage() {
             <DataTable
               rows={categories}
               rowKey={(row) => row.id}
-              empty="No customer categories yet."
+              empty="No industry segments yet."
               columns={[
                 { label: "Name", render: (r) => <span className="font-medium text-zinc-900">{r.name}</span> },
                 { label: "Description", render: (r) => r.description ?? "—" },

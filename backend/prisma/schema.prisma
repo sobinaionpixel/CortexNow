@@ -43,6 +43,18 @@ enum BillingCycle {
   QUARTERLY
   HALF_YEARLY
   ANNUAL
+  CUSTOM
+}
+
+enum CatalogGroup {
+  PRODUCT
+  SERVICE
+  RECURRING_OFFERING
+}
+
+enum ChargeType {
+  ONE_TIME
+  RECURRING
 }
 
 enum SubscriptionStatus {
@@ -89,6 +101,7 @@ enum InvoiceStatus {
 
 enum InvoiceItemType {
   SUBSCRIPTION
+  CATALOG_ITEM
   DISCOUNT
   ADJUSTMENT
   TAX
@@ -364,22 +377,29 @@ model TenantContact {
 // ============================================================ PLANS, RATES, SUBSCRIPTIONS
 
 model BillingPlan {
-  id           String       @id @default(uuid()) @db.Char(36)
-  code         String       @unique @db.VarChar(30)
-  name         String       @db.VarChar(150)
-  description  String?      @db.Text
-  billingCycle BillingCycle @default(MONTHLY) @map("billing_cycle")
-  defaultRate  Decimal      @map("default_rate") @db.Decimal(10, 2)
-  currency     String       @default("INR") @db.VarChar(3)
-  dueDays      Int          @default(15) @map("due_days")
-  sacCode      String?      @map("sac_code") @db.VarChar(10)
-  gstRate      Decimal?     @map("gst_rate") @db.Decimal(5, 2)
-  isActive     Boolean      @default(true) @map("is_active")
-  createdAt    DateTime     @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt    DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
+  id                   String       @id @default(uuid()) @db.Char(36)
+  code                 String       @unique @db.VarChar(30)
+  name                 String       @db.VarChar(150)
+  description          String?      @db.Text
+  catalogGroup         CatalogGroup @default(SERVICE) @map("catalog_group")
+  sellType             String?      @map("sell_type") @db.VarChar(100)
+  categoryLabel        String?      @map("category_label") @db.VarChar(100)
+  pricingBasis         String       @default("FIXED_AMOUNT") @map("pricing_basis") @db.VarChar(50)
+  chargeType           ChargeType   @default(RECURRING) @map("charge_type")
+  billingCycle         BillingCycle @default(MONTHLY) @map("billing_cycle")
+  customIntervalMonths Int?         @map("custom_interval_months")
+  defaultRate          Decimal      @map("default_rate") @db.Decimal(10, 2)
+  currency             String       @default("INR") @db.VarChar(3)
+  dueDays              Int          @default(15) @map("due_days")
+  sacCode              String?      @map("sac_code") @db.VarChar(10)
+  gstRate              Decimal?     @map("gst_rate") @db.Decimal(5, 2)
+  isActive             Boolean      @default(true) @map("is_active")
+  createdAt            DateTime     @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
 
   rates         BillingRate[]
   subscriptions Subscription[]
+  proformas     ProformaInvoice[]
 
   @@map("billing_plans")
 }
@@ -413,6 +433,7 @@ model Subscription {
   agreementStart     DateTime           @map("agreement_start") @db.Date
   agreementEnd       DateTime           @map("agreement_end") @db.Date
   billingCycle       BillingCycle       @default(MONTHLY) @map("billing_cycle")
+  customIntervalMonths Int?             @map("custom_interval_months")
   agreedStudentCount Int                @map("agreed_student_count")
   currentStudentCount Int               @map("current_student_count")
   ratePerStudent     Decimal            @map("rate_per_student") @db.Decimal(10, 2)
@@ -465,6 +486,7 @@ model ProformaInvoice {
   proformaNumber   String         @unique @map("proforma_number") @db.VarChar(40)
   billingAccountId String         @map("billing_account_id") @db.Char(36)
   tenantId         String?        @map("tenant_id") @db.Char(36)
+  planId           String?        @map("plan_id") @db.Char(36)
   billingScope     BillingScope   @map("billing_scope")
   billingPeriod    String         @map("billing_period") @db.VarChar(7)
   periodStart      DateTime       @map("period_start") @db.Date
@@ -487,6 +509,7 @@ model ProformaInvoice {
 
   billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
   tenant         Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  plan           BillingPlan?   @relation(fields: [planId], references: [id], onDelete: Restrict)
   createdBy      AdminUser      @relation("ProformaCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   confirmedBy    AdminUser?     @relation("ProformaConfirmedBy", fields: [confirmedById], references: [id], onDelete: Restrict)
   pdfFile        StoredFile?    @relation(fields: [pdfFileId], references: [id], onDelete: Restrict)

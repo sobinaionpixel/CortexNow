@@ -4,7 +4,11 @@ import {
   Users,
   ClipboardCheck,
   Tags,
+  CreditCard,
   Package,
+  Boxes,
+  Wrench,
+  Repeat,
   IndianRupee,
   CalendarDays,
   FileText,
@@ -28,9 +32,16 @@ export interface NavItem {
   icon: LucideIcon;
 }
 
+/** A menu entry that only expands to show its own pages. */
+export interface NavGroup {
+  label: string;
+  icon: LucideIcon;
+  children: NavItem[];
+}
+
 export interface NavSection {
   title: string;
-  items: NavItem[];
+  items: (NavItem | NavGroup)[];
 }
 
 export const NAV_SECTIONS: NavSection[] = [
@@ -42,15 +53,29 @@ export const NAV_SECTIONS: NavSection[] = [
     title: "Customer Management",
     items: [
       { label: "All Customers", href: "/schools", icon: Building2 },
-      { label: "Customer Categories", href: "/schools/categories", icon: Tags },
-      { label: "Student Count Management", href: "/schools/counts", icon: Users },
-      { label: "Count Approval", href: "/schools/counts/approval", icon: ClipboardCheck },
+      { label: "Industry Segments", href: "/schools/categories", icon: Tags },
+      {
+        label: "Subscription Management",
+        icon: CreditCard,
+        children: [
+          { label: "User Count Management", href: "/schools/counts", icon: Users },
+          { label: "Count Approval", href: "/schools/counts/approval", icon: ClipboardCheck },
+        ],
+      },
     ],
   },
   {
-    title: "Subscriptions & Pricing",
+    title: "Products & Services",
     items: [
-      { label: "Billing Plans", href: "/plans", icon: Package },
+      {
+        label: "Products & Services",
+        icon: Package,
+        children: [
+          { label: "Products", href: "/plans?group=PRODUCT", icon: Boxes },
+          { label: "Services", href: "/plans?group=SERVICE", icon: Wrench },
+          { label: "Recurring Offerings", href: "/plans?group=RECURRING_OFFERING", icon: Repeat },
+        ],
+      },
       { label: "Pricing & Rate Management", href: "/plans/rates", icon: IndianRupee },
       { label: "Effective Dates", href: "/plans/rates/effective-dates", icon: CalendarDays },
     ],

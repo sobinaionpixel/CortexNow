@@ -1,0 +1,8 @@
+-- Add catalog fields to billing_plans
+ALTER TABLE `billing_plans`
+  ADD COLUMN `catalog_group` ENUM('PRODUCT','SERVICE','RECURRING_OFFERING') NOT NULL DEFAULT 'SERVICE',
+  ADD COLUMN `sell_type` VARCHAR(100) NULL,
+  ADD COLUMN `category_label` VARCHAR(100) NULL,
+  ADD COLUMN `charge_type` ENUM('ONE_TIME','RECURRING') NOT NULL DEFAULT 'RECURRING',
+  MODIFY `billing_cycle` ENUM('MONTHLY','QUARTERLY','HALF_YEARLY','ANNUAL','CUSTOM') NOT NULL DEFAULT 'MONTHLY',
+  ADD COLUMN `custom_interval_months` INT NULL;
