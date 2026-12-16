@@ -6,6 +6,7 @@ import { AuditLogService } from '../common/audit-log.service.js';
 import { MailService } from '../emails/mail.service.js';
 import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { InvoicePdfService } from './invoice-pdf.service.js';
 import {
   MAX_MONEY,
   isBillingPeriod,
@@ -54,6 +55,7 @@ export class ProformasService {
     private readonly mail: MailService,
     private readonly templateDefinitions: EmailTemplateDefinitionsService,
     private readonly settings: SettingsService,
+    private readonly invoicePdf: InvoicePdfService,
   ) {}
 
   async list() {
@@ -419,7 +421,7 @@ export class ProformasService {
     return { status: emailLog.status, toEmail: contact.email };
   }
 
-  async cancel(id: string, reason: string | undefined, adminId: string) {
+  async cancel(id: string, reason: unknown, adminId: string) {
     const proforma = await this.prisma.proformaInvoice.findUnique({ where: { id } });
     if (!proforma) throw new NotFoundException('Proforma not found.');
     if (proforma.status === 'CONVERTED') {
@@ -640,6 +642,8 @@ export class ProformasService {
         dueDate: issuedInvoice?.dueDate?.toISOString().slice(0, 10) ?? '—',
       };
       const invoiceTemplated = await this.templateDefinitions.render('INVOICE_ISSUED', invoiceVars);
+      // The email carries the same PDF as the Download button. If it cannot be built, the email still goes out.
+      const pdf = await this.invoicePdf.generate(invoiceId).catch(() => null);
       await this.mail.send({
         type: 'INVOICE',
         toEmail: invoiceContact.email,
@@ -660,6 +664,7 @@ export class ProformasService {
         tenantId: proforma.tenantId,
         invoiceId,
         dedupeKey: `INVOICE-${invoiceId}`,
+        attachments: pdf ? [{ filename: pdf.filename, content: pdf.buffer, contentType: 'application/pdf' }] : undefined,
       });
     }
 

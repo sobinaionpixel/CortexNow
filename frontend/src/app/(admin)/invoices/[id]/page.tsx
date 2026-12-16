@@ -78,6 +78,7 @@ export default function InvoiceDetailPage() {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
 
   const load = useCallback(() => {
     apiFetch<InvoiceDetail>(`/invoices/${id}`)
@@ -107,6 +108,34 @@ export default function InvoiceDetailPage() {
       setActionError(err instanceof ApiError ? err.message : "Could not cancel this invoice.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function handlePreview() {
+    setActionError(null);
+    setPreviewing(true);
+    // Opened before the request so the browser does not treat it as a blocked pop-up.
+    const tab = window.open("", "_blank");
+    try {
+      const { blob } = await apiDownload(`/invoices/${id}/pdf?inline=1`);
+      const url = URL.createObjectURL(blob);
+      if (tab) {
+        tab.location.href = url;
+      } else {
+        URL.revokeObjectURL(url);
+        setActionError("Pop-ups are blocked. Please allow pop-ups for this site and try again.");
+        return;
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      tab?.close();
+      if (err instanceof ApiError && err.status === 401) {
+        router.push("/login");
+        return;
+      }
+      setActionError(err instanceof ApiError ? err.message : "Could not preview this invoice PDF.");
+    } finally {
+      setPreviewing(false);
     }
   }
 
@@ -161,6 +190,13 @@ export default function InvoiceDetailPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={handlePreview}
+            disabled={previewing}
+            className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+          >
+            {previewing ? "Opening..." : "Preview PDF"}
+          </button>
           <button
             onClick={handleDownload}
             disabled={downloading}

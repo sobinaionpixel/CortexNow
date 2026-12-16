@@ -13,6 +13,12 @@ interface AppSettings {
   companyGstin: string;
   companyPan: string;
   companyState: string;
+  companyEmail: string;
+  companyPhone: string;
+  invoiceRemarks: string;
+  invoiceTerms: string;
+  authorisedSignatory: string;
+  signatureUrl: string;
   invoicePrefix: string;
   receiptPrefix: string;
   logoUrl: string;
@@ -32,6 +38,28 @@ interface AppSettings {
   reminderDaysAfterDue: number;
   requireMfaForAdmins: boolean;
   smtpPassSet: boolean;
+}
+
+function TextAreaField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-medium text-zinc-500">{label}</span>
+      <textarea
+        value={value}
+        rows={3}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700"
+      />
+    </label>
+  );
 }
 
 function Field({
@@ -173,7 +201,20 @@ export default function SettingsPage() {
               <Field label="PAN" value={settings.companyPan} onChange={(v) => set("companyPan", v)} />
             </div>
             <Field label="State" value={settings.companyState} onChange={(v) => set("companyState", v)} />
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Company email" value={settings.companyEmail ?? ""} onChange={(v) => set("companyEmail", v)} />
+              <Field label="Company phone" value={settings.companyPhone ?? ""} onChange={(v) => set("companyPhone", v)} />
+            </div>
             <Field label="Logo URL" value={settings.logoUrl} onChange={(v) => set("logoUrl", v)} />
+          </div>
+        </Card>
+
+        <Card title="Invoice PDF details">
+          <div className="grid grid-cols-1 gap-4">
+            <TextAreaField label="Remarks (printed on invoices)" value={settings.invoiceRemarks ?? ""} onChange={(v) => set("invoiceRemarks", v)} />
+            <TextAreaField label="Terms & conditions" value={settings.invoiceTerms ?? ""} onChange={(v) => set("invoiceTerms", v)} />
+            <Field label="Authorised signatory name" value={settings.authorisedSignatory ?? ""} onChange={(v) => set("authorisedSignatory", v)} />
+            <Field label="Signature image URL (PNG or JPEG)" value={settings.signatureUrl ?? ""} onChange={(v) => set("signatureUrl", v)} />
           </div>
         </Card>
 
