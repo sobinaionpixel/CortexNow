@@ -6,7 +6,6 @@ import { X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { DataTable } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 
 interface TemplateDefinition {
   id: string;
@@ -205,7 +204,6 @@ export default function EmailTemplatesPage() {
 
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
-      <BackButton fallbackHref="/emails" />
       <h1 className="text-2xl font-semibold text-zinc-900">Email Templates</h1>
       <p className="mt-1 text-sm text-zinc-500">
         The subject and message text used for every automated email. Edit them without touching code.

@@ -6,7 +6,6 @@ import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
-import { BackButton } from "@/components/ui/BackButton";
 
 interface CategoryRow {
   id: string;
@@ -109,7 +108,6 @@ export default function CustomerCategoriesPage() {
 
   return (
     <div className="mx-auto w-full max-w-4xl flex-1 px-6 py-8">
-      <BackButton fallbackHref="/schools" />
       <header className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-zinc-900">Customer Categories</h1>
