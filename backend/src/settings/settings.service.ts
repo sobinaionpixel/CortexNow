@@ -10,13 +10,21 @@ export interface AppSettings {
   companyGstin: string;
   companyPan: string;
   companyState: string;
+  companyEmail: string;
+  companyPhone: string;
+  invoiceRemarks: string;
+  invoiceTerms: string;
+  authorisedSignatory: string;
+  signatureUrl: string;
   invoicePrefix: string;
   receiptPrefix: string;
   logoUrl: string;
+  qrCodeUrl: string;
   bankAccountName: string;
   bankAccountNumber: string;
   bankIfsc: string;
   bankName: string;
+  bankBranch: string;
   upiVpa: string;
   smtpHost: string;
   smtpPort: string;
@@ -34,13 +42,21 @@ const DEFAULTS: AppSettings = {
   companyGstin: '',
   companyPan: '',
   companyState: '',
+  companyEmail: '',
+  companyPhone: '',
+  invoiceRemarks: '',
+  invoiceTerms: '',
+  authorisedSignatory: '',
+  signatureUrl: '',
   invoicePrefix: 'CN',
   receiptPrefix: 'RCPT',
   logoUrl: '',
+  qrCodeUrl: '',
   bankAccountName: '',
   bankAccountNumber: '',
   bankIfsc: '',
   bankName: '',
+  bankBranch: '',
   upiVpa: '',
   smtpHost: '',
   smtpPort: '587',
