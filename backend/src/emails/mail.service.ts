@@ -178,10 +178,9 @@ export class MailService {
       const base = process.env.BACKEND_PUBLIC_URL?.trim() || 'http://localhost:3000';
       qrCodeDataUrl = uploadedQrUrl.startsWith('http') ? uploadedQrUrl : `${base}${uploadedQrUrl}`;
     } else if (upiVpa) {
-      const payeeName = raw.companyName?.trim() || 'CortexNow';
-      const params = new URLSearchParams({ pa: upiVpa, pn: payeeName, cu: 'INR' });
-      if (amountDue && amountDue > 0) params.set('am', amountDue.toFixed(2));
-      const upiLink = `upi://pay?${params.toString()}`;
+      const payeeName = encodeURIComponent(raw.companyName?.trim() || 'CortexNow');
+      let upiLink = `upi://pay?pa=${upiVpa}&pn=${payeeName}&cu=INR`;
+      if (amountDue && amountDue > 0) upiLink += `&am=${amountDue.toFixed(2)}`;
       try {
         qrCodeDataUrl = await QRCode.toDataURL(upiLink, { margin: 1, width: 240 });
       } catch (err) {

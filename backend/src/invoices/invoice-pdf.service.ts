@@ -154,14 +154,32 @@ export class InvoicePdfService {
     private readonly settings: SettingsService,
   ) {}
 
+  /** Returns true for hostnames that must never be fetched (private/link-local/metadata). */
+  private isSsrfBlocked(hostname: string): boolean {
+    const h = hostname.toLowerCase();
+    if (h === 'localhost' || h === '0.0.0.0') return true;
+    if (/^127\./.test(h) || /^10\./.test(h) || /^192\.168\./.test(h)) return true;
+    if (/^172\.(1[6-9]|2\d|3[01])\./.test(h)) return true;
+    if (h === '169.254.169.254' || h.endsWith('.internal') || h.endsWith('.local')) return true;
+    return false;
+  }
+
   /** Loads a configured image (logo, signature, uploaded QR). Any failure just leaves the image out. */
   private async loadImage(source: string): Promise<PdfImage | null> {
     const url = source.trim();
     if (!url) return null;
     try {
       if (/^https?:\/\//i.test(url)) {
+        let hostname: string;
+        try { hostname = new URL(url).hostname; } catch { return null; }
+        if (this.isSsrfBlocked(hostname)) {
+          this.logger.warn(`Invoice PDF: blocked image fetch to private host "${hostname}"`);
+          return null;
+        }
         const response = await fetch(url, { signal: AbortSignal.timeout(5000) });
         if (!response.ok) return null;
+        const contentLength = Number(response.headers.get('content-length') ?? 0);
+        if (contentLength > MAX_IMAGE_BYTES) return null;
         const data = Buffer.from(await response.arrayBuffer());
         return data.length <= MAX_IMAGE_BYTES ? detectImage(data) : null;
       }
@@ -189,9 +207,10 @@ export class InvoicePdfService {
     const vpa = clean(config.upiVpa);
     if (!vpa || !isValidUpi(vpa)) return null;
     try {
-      const params = new URLSearchParams({ pa: vpa, pn: clean(config.companyName) || 'Payee', cu: 'INR' });
-      if (amountDue > 0) params.set('am', amountDue.toFixed(2));
-      const data = await QRCode.toBuffer(`upi://pay?${params.toString()}`, { margin: 1, width: 240 });
+      const pn = encodeURIComponent(clean(config.companyName) || 'Payee');
+      let upiUri = `upi://pay?pa=${vpa}&pn=${pn}&cu=INR`;
+      if (amountDue > 0) upiUri += `&am=${amountDue.toFixed(2)}`;
+      const data = await QRCode.toBuffer(upiUri, { margin: 1, width: 240 });
       return { data, format: 'png' };
     } catch (err) {
       this.logger.warn(`Invoice PDF: could not generate UPI QR: ${err instanceof Error ? err.message : err}`);
@@ -307,7 +326,7 @@ export class InvoicePdfService {
             h(Text, { style: [styles.cell, styles.cQty] }, qtyText(row.quantity)),
             h(Text, { style: [styles.cell, styles.cRate] }, plain(row.unitPrice)),
             h(Text, { style: [styles.cell, styles.cDisc] }, plain(disc)),
-            h(Text, { style: [styles.cell, styles.cGst] }, percent(gstRate)),
+            h(Text, { style: [styles.cell, styles.cGst] }, percent(row.taxRate != null ? num(row.taxRate) : gstRate)),
             h(Text, { style: [styles.cellLast, styles.cAmt] }, plain(row.amount)),
           ),
         ),
@@ -328,7 +347,7 @@ export class InvoicePdfService {
               h(Text, null, sellerGstin),
               sellerPan ? h(Text, { style: { marginLeft: 14 } }, `PAN: ${sellerPan}`) : null,
             ),
-            h(View, { style: styles.subBand }, h(Text, null, 'Sub Total'), h(Text, null, plain(invoice.grossAmount))),
+            h(View, { style: styles.subBand }, h(Text, null, 'Sub Total'), h(Text, null, plain(rowSum))),
           ),
           h(View, { style: styles.band },
             h(View, { style: styles.bandLeft },

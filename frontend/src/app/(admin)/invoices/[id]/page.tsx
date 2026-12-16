@@ -119,8 +119,13 @@ export default function InvoiceDetailPage() {
     try {
       const { blob } = await apiDownload(`/invoices/${id}/pdf?inline=1`);
       const url = URL.createObjectURL(blob);
-      if (tab) tab.location.href = url;
-      else window.open(url, "_blank");
+      if (tab) {
+        tab.location.href = url;
+      } else {
+        URL.revokeObjectURL(url);
+        setActionError("Pop-ups are blocked. Please allow pop-ups for this site and try again.");
+        return;
+      }
       setTimeout(() => URL.revokeObjectURL(url), 60_000);
     } catch (err) {
       tab?.close();
