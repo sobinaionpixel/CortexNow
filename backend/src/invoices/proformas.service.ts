@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { DiscountType, Subscription } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NumberSequenceService } from '../common/number-sequence.service.js';
@@ -6,6 +6,7 @@ import { AuditLogService } from '../common/audit-log.service.js';
 import { MailService } from '../emails/mail.service.js';
 import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { InvoicePdfService } from './invoice-pdf.service.js';
 import {
   MAX_MONEY,
   isBillingPeriod,
@@ -47,6 +48,8 @@ function periodBounds(billingPeriod: string) {
 
 @Injectable()
 export class ProformasService {
+  private readonly logger = new Logger(ProformasService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sequences: NumberSequenceService,
@@ -54,6 +57,7 @@ export class ProformasService {
     private readonly mail: MailService,
     private readonly templateDefinitions: EmailTemplateDefinitionsService,
     private readonly settings: SettingsService,
+    private readonly invoicePdf: InvoicePdfService,
   ) {}
 
   async list() {
@@ -640,6 +644,12 @@ export class ProformasService {
         dueDate: issuedInvoice?.dueDate?.toISOString().slice(0, 10) ?? '—',
       };
       const invoiceTemplated = await this.templateDefinitions.render('INVOICE_ISSUED', invoiceVars);
+
+      const pdfAttachment = await this.invoicePdf.generate(invoiceId).then(
+        ({ filename, buffer }) => [{ filename, content: buffer, contentType: 'application/pdf' }],
+        (err) => { this.logger.warn(`PDF generation failed, sending email without attachment: ${err instanceof Error ? err.message : err}`); return undefined; },
+      );
+
       await this.mail.send({
         type: 'INVOICE',
         toEmail: invoiceContact.email,
@@ -660,6 +670,7 @@ export class ProformasService {
         tenantId: proforma.tenantId,
         invoiceId,
         dedupeKey: `INVOICE-${invoiceId}`,
+        attachments: pdfAttachment,
       });
     }
 

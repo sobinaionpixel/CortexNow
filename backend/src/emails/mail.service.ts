@@ -7,6 +7,12 @@ import { SettingsService } from '../settings/settings.service.js';
 import { renderEmailTemplate, type EmailTemplateDetailRow, type RenderedEmail } from './email-templates.js';
 import type { EmailType } from '@prisma/client';
 
+interface Attachment {
+  filename: string;
+  content: Buffer;
+  contentType: string;
+}
+
 interface SendInput {
   type: EmailType;
   toEmail: string;
@@ -21,6 +27,7 @@ interface SendInput {
   invoiceId?: string | null;
   receiptId?: string | null;
   dedupeKey?: string | null;
+  attachments?: Attachment[];
 }
 
 interface ZeptoConfig {
@@ -77,7 +84,7 @@ export class MailService {
         'Email is not configured. Set ZEPTOMAIL_TOKEN in the environment or configure SMTP in Application Settings.';
     } else if (zepto) {
       try {
-        providerMessageId = await this.sendViaZepto(zepto, input.toEmail, rendered);
+        providerMessageId = await this.sendViaZepto(zepto, input.toEmail, rendered, input.attachments);
         status = 'SENT';
       } catch (err) {
         errorMessage = err instanceof Error ? err.message : 'Unknown error sending email.';
@@ -97,6 +104,11 @@ export class MailService {
           subject: rendered.subject,
           text: rendered.text,
           html: rendered.html,
+          attachments: input.attachments?.map((a) => ({
+            filename: a.filename,
+            content: a.content,
+            contentType: a.contentType,
+          })),
         });
         status = 'SENT';
         providerMessageId = info.messageId ?? null;
@@ -204,6 +216,7 @@ export class MailService {
     config: ZeptoConfig,
     toEmail: string,
     rendered: RenderedEmail,
+    attachments?: Attachment[],
   ): Promise<string | null> {
     const client = new SendMailClient({ url: config.url, token: config.token });
     const resp = await client.sendMail({
@@ -212,6 +225,11 @@ export class MailService {
       subject: rendered.subject,
       htmlbody: rendered.html,
       textbody: rendered.text,
+      attachments: attachments?.map((a) => ({
+        name: a.filename,
+        content: a.content.toString('base64'),
+        mime_type: a.contentType,
+      })),
     });
 
     return resp?.data?.[0]?.message_id ?? resp?.request_id ?? null;
