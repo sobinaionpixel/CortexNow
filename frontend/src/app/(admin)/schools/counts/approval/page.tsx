@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface CountChangeRow {
   id: string;
@@ -50,6 +50,7 @@ export default function CountApprovalPage() {
   const [changes, setChanges] = useState<CountChangeRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actingId, setActingId] = useState<string | null>(null);
+  const filter = useDataTableFilter();
 
   const load = useCallback(() => {
     apiFetch<CountChangeRow[]>("/count-changes")
@@ -107,6 +108,22 @@ export default function CountApprovalPage() {
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
+      {changes && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={changes}
+            filter={filter}
+            columns={[
+              { label: "When", render: (r) => formatDateTime(r.createdAt) },
+              { label: "School", render: (r) => r.schoolName },
+              { label: "Reason", render: (r) => r.reason },
+              { label: "Changed by", render: (r) => r.changedBy },
+              { label: "Status", render: (r) => r.status },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={changes ? `${changes.length} changes` : "Count changes"}>
           {changes === null ? (
@@ -116,6 +133,7 @@ export default function CountApprovalPage() {
               rows={changes}
               rowKey={(row) => row.id}
               empty="No user count changes have been recorded yet."
+              filter={filter}
               columns={[
                 { label: "When", render: (r) => formatDateTime(r.createdAt) },
                 {
@@ -178,6 +196,7 @@ export default function CountApprovalPage() {
             />
           )}
         </Card>
+        {changes && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

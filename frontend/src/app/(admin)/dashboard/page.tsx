@@ -7,7 +7,7 @@ import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface StatusBreakdown {
   status: string;
@@ -68,6 +68,8 @@ export default function DashboardPage() {
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const paymentsFilter = useDataTableFilter();
+  const overdueFilter = useDataTableFilter();
 
   useEffect(() => {
     apiFetch<DashboardSummary>("/dashboard/summary")
@@ -169,33 +171,60 @@ export default function DashboardPage() {
       </section>
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title={`Payments awaiting verification (${data.paymentsAwaitingVerification.length})`}>
-          <DataTable
+        <div>
+          <DataTableToolbar
             rows={data.paymentsAwaitingVerification}
-            rowKey={(row) => row.id}
-            empty="Nothing waiting on bank-credit verification."
+            filter={paymentsFilter}
+            dateFilter={false}
             columns={[
               { label: "School", render: (r) => r.school },
               { label: "Invoice", render: (r) => r.invoiceNumber },
               { label: "Ref", render: (r) => r.transactionRef },
-              { label: "Amount", render: (r) => formatCurrency(r.amountSubmitted), align: "right" },
             ]}
           />
-        </Card>
+          <Card title={`Payments awaiting verification (${data.paymentsAwaitingVerification.length})`}>
+            <DataTable
+              rows={data.paymentsAwaitingVerification}
+              rowKey={(row) => row.id}
+              empty="Nothing waiting on bank-credit verification."
+              filter={paymentsFilter}
+              columns={[
+                { label: "School", render: (r) => r.school },
+                { label: "Invoice", render: (r) => r.invoiceNumber },
+                { label: "Ref", render: (r) => r.transactionRef },
+                { label: "Amount", render: (r) => formatCurrency(r.amountSubmitted), align: "right" },
+              ]}
+            />
+          </Card>
+          <DataTablePagination filter={paymentsFilter} />
+        </div>
 
-        <Card title={`Overdue invoices (${data.overdueInvoices.length})`}>
-          <DataTable
+        <div>
+          <DataTableToolbar
             rows={data.overdueInvoices}
-            rowKey={(row) => row.id}
-            empty="No overdue invoices."
+            filter={overdueFilter}
             columns={[
               { label: "School", render: (r) => r.school },
               { label: "Invoice", render: (r) => r.invoiceNumber ?? "—" },
               { label: "Due", render: (r) => formatDate(r.dueDate) },
-              { label: "Balance", render: (r) => formatCurrency(r.balanceDue), align: "right" },
             ]}
           />
-        </Card>
+          <Card title={`Overdue invoices (${data.overdueInvoices.length})`}>
+            <DataTable
+              rows={data.overdueInvoices}
+              rowKey={(row) => row.id}
+              empty="No overdue invoices."
+              filter={overdueFilter}
+              columns={[
+                { label: "School", render: (r) => r.school },
+                { label: "Invoice", render: (r) => r.invoiceNumber ?? "—" },
+                { label: "Due", render: (r) => formatDate(r.dueDate) },
+                { label: "Balance", render: (r) => formatCurrency(r.balanceDue), align: "right" },
+              ]}
+            />
+          </Card>
+          <DataTablePagination filter={overdueFilter} />
+        </div>
       </section>
     </div>
   );

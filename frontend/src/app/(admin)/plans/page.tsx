@@ -6,7 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 type CatalogGroup = "PRODUCT" | "SERVICE" | "RECURRING_OFFERING";
 type ChargeType = "ONE_TIME" | "RECURRING";
@@ -73,6 +73,7 @@ export default function ProductsServicesPage() {
   const [plans, setPlans] = useState<PlanRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const filter = useDataTableFilter();
 
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -288,6 +289,21 @@ export default function ProductsServicesPage() {
         </div>
       )}
 
+      {plans && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={plans}
+            filter={filter}
+            dateFilter={false}
+            columns={[
+              { label: "Plan", render: (r) => r.name },
+              { label: "Code", render: (r) => r.code },
+              { label: "Cycle", render: (r) => r.billingCycle },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={plans ? `${meta.label} (${plans.length})` : meta.label}>
           {plans === null ? (
@@ -297,6 +313,7 @@ export default function ProductsServicesPage() {
               rows={plans}
               rowKey={(row) => row.id}
               empty={`No ${meta.label.toLowerCase()} yet. Add the first one to get started.`}
+              filter={filter}
               columns={[
                 { label: "Name", render: (r) => <Link href={`/plans/${r.id}`} className="font-medium text-zinc-900 hover:underline">{r.name}</Link> },
                 { label: "Code", render: (r) => r.code },
@@ -310,6 +327,7 @@ export default function ProductsServicesPage() {
             />
           )}
         </Card>
+        {plans && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

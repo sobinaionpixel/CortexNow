@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface ReceiptRow {
   id: string;
@@ -32,6 +32,7 @@ export default function ReceiptsPage() {
   const router = useRouter();
   const [receipts, setReceipts] = useState<ReceiptRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const filter = useDataTableFilter();
 
   useEffect(() => {
     apiFetch<ReceiptRow[]>("/receipts")
@@ -56,6 +57,21 @@ export default function ReceiptsPage() {
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
+      {receipts && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={receipts}
+            filter={filter}
+            columns={[
+              { label: "Receipt #", render: (r) => r.receiptNumber },
+              { label: "School", render: (r) => r.schoolName },
+              { label: "Invoice(s)", render: (r) => r.invoiceNumbers },
+              { label: "Date", render: (r) => formatDate(r.receiptDate) },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={receipts ? `${receipts.length} receipts` : "Receipts"}>
           {receipts === null ? (
@@ -65,6 +81,7 @@ export default function ReceiptsPage() {
               rows={receipts}
               rowKey={(row) => row.id}
               empty="No receipts issued yet."
+              filter={filter}
               columns={[
                 {
                   label: "Receipt #",
@@ -82,6 +99,7 @@ export default function ReceiptsPage() {
             />
           )}
         </Card>
+        {receipts && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

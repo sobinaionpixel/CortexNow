@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface AuditLogRow {
   id: string;
@@ -82,6 +82,7 @@ export default function AuditLogsPage() {
   const [action, setAction] = useState("");
   const [tenantId, setTenantId] = useState("");
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const filter = useDataTableFilter();
 
   useEffect(() => {
     apiFetch<SchoolOption[]>("/schools").then(setSchools).catch(() => {});
@@ -113,7 +114,7 @@ export default function AuditLogsPage() {
         </p>
       </header>
 
-      <div className="mt-6 flex flex-wrap gap-3">
+      <div className="mt-6 flex flex-wrap items-start gap-3">
         <select
           value={entityType}
           onChange={(e) => setEntityType(e.target.value)}
@@ -150,6 +151,18 @@ export default function AuditLogsPage() {
             </option>
           ))}
         </select>
+        {logs && (
+          <DataTableToolbar
+            rows={logs}
+            filter={filter}
+            columns={[
+              { label: "When", render: (r) => formatDateTime(r.createdAt) },
+              { label: "Actor", render: (r) => r.actor },
+              { label: "Action", render: (r) => r.action },
+              { label: "School", render: (r) => r.schoolName ?? "—" },
+            ]}
+          />
+        )}
       </div>
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
@@ -163,6 +176,7 @@ export default function AuditLogsPage() {
               rows={logs}
               rowKey={(row) => row.id}
               empty="No audit log entries match these filters."
+              filter={filter}
               columns={[
                 { label: "When", render: (r) => formatDateTime(r.createdAt) },
                 { label: "Actor", render: (r) => r.actor },
@@ -210,6 +224,7 @@ export default function AuditLogsPage() {
             </div>
           )}
         </Card>
+        {logs && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

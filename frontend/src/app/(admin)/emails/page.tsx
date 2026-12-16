@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface EmailLogRow {
   id: string;
@@ -39,6 +39,7 @@ export default function EmailLogsPage() {
   const [logs, setLogs] = useState<EmailLogRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState("");
+  const filter = useDataTableFilter();
 
   useEffect(() => {
     const qs = status ? `?status=${status}` : "";
@@ -70,7 +71,7 @@ export default function EmailLogsPage() {
         </Link>
       </header>
 
-      <div className="mt-6">
+      <div className="mt-6 flex flex-wrap items-start gap-3">
         <select
           value={status}
           onChange={(e) => setStatus(e.target.value)}
@@ -83,6 +84,20 @@ export default function EmailLogsPage() {
             </option>
           ))}
         </select>
+        {logs && (
+          <DataTableToolbar
+            rows={logs}
+            filter={filter}
+            columns={[
+              { label: "When", render: (r) => formatDateTime(r.createdAt) },
+              { label: "Type", render: (r) => r.type },
+              { label: "School", render: (r) => r.schoolName },
+              { label: "To", render: (r) => r.toEmail },
+              { label: "Subject", render: (r) => r.subject },
+              { label: "Status", render: (r) => r.status },
+            ]}
+          />
+        )}
       </div>
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
@@ -96,6 +111,7 @@ export default function EmailLogsPage() {
               rows={logs}
               rowKey={(row) => row.id}
               empty="No emails have been sent yet."
+              filter={filter}
               columns={[
                 { label: "When", render: (r) => formatDateTime(r.createdAt) },
                 { label: "Type", render: (r) => r.type },
@@ -117,6 +133,7 @@ export default function EmailLogsPage() {
             />
           )}
         </Card>
+        {logs && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

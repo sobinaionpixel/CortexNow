@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface CountChange {
   id: string;
@@ -56,6 +56,7 @@ export default function SubscriptionCountPage() {
   const router = useRouter();
   const [sub, setSub] = useState<SubscriptionDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const filter = useDataTableFilter();
 
   const [newCount, setNewCount] = useState("");
   const [reason, setReason] = useState("");
@@ -258,12 +259,26 @@ export default function SubscriptionCountPage() {
         </Card>
       </section>
 
+      <div className="mt-6">
+        <DataTableToolbar
+          rows={sub.countChanges}
+          filter={filter}
+          columns={[
+            { label: "When", render: (r) => formatDateTime(r.createdAt) },
+            { label: "Applies to", render: (r) => r.appliesTo === "THIS_PERIOD" ? "This period" : "Ongoing" },
+            { label: "Reason", render: (r) => r.reason },
+            { label: "Changed by", render: (r) => r.changedBy },
+          ]}
+        />
+      </div>
+
       <section className="mt-6">
         <Card title={`Count change history (${sub.countChanges.length})`}>
           <DataTable
             rows={sub.countChanges}
             rowKey={(row) => row.id}
             empty="No count changes recorded yet."
+            filter={filter}
             columns={[
               { label: "When", render: (r) => formatDateTime(r.createdAt) },
               { label: "Previous → New", render: (r) => `${r.previousCount} → ${r.newCount}` },
@@ -283,6 +298,7 @@ export default function SubscriptionCountPage() {
             ]}
           />
         </Card>
+        <DataTablePagination filter={filter} />
       </section>
     </div>
   );

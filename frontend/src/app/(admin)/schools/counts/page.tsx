@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface SubscriptionRow {
   id: string;
@@ -33,6 +33,7 @@ export default function StudentCountsPage() {
   const router = useRouter();
   const [subscriptions, setSubscriptions] = useState<SubscriptionRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const filter = useDataTableFilter();
 
   useEffect(() => {
     apiFetch<SubscriptionRow[]>("/subscriptions")
@@ -66,6 +67,16 @@ export default function StudentCountsPage() {
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
+      {subscriptions && (
+        <div className="mt-6">
+          <DataTableToolbar rows={subscriptions} filter={filter} columns={[
+            { label: "School", render: (r) => r.schoolName },
+            { label: "Plan", render: (r) => r.planName },
+            { label: "Status", render: (r) => r.status },
+          ]} />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={subscriptions ? `${subscriptions.length} subscriptions` : "Subscriptions"}>
           {subscriptions === null ? (
@@ -75,6 +86,7 @@ export default function StudentCountsPage() {
               rows={subscriptions}
               rowKey={(row) => row.id}
               empty="No subscriptions yet."
+              filter={filter}
               columns={[
                 {
                   label: "School",
@@ -90,11 +102,7 @@ export default function StudentCountsPage() {
                 {
                   label: "Current count",
                   render: (r) => (
-                    <span
-                      className={
-                        r.currentStudentCount !== r.agreedStudentCount ? "font-medium text-amber-600" : undefined
-                      }
-                    >
+                    <span className={r.currentStudentCount !== r.agreedStudentCount ? "font-medium text-amber-600" : undefined}>
                       {r.currentStudentCount}
                     </span>
                   ),
@@ -105,10 +113,8 @@ export default function StudentCountsPage() {
                 {
                   label: "",
                   render: (r) => (
-                    <Link
-                      href={`/schools/counts/${r.id}`}
-                      className="rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100"
-                    >
+                    <Link href={`/schools/counts/${r.id}`}
+                      className="rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100">
                       + Add / revise count
                     </Link>
                   ),
@@ -118,6 +124,7 @@ export default function StudentCountsPage() {
             />
           )}
         </Card>
+        {subscriptions && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );
