@@ -2,8 +2,10 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, getToken } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
+
+const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
 
 interface AppSettings {
   companyName: string;
@@ -11,13 +13,21 @@ interface AppSettings {
   companyGstin: string;
   companyPan: string;
   companyState: string;
+  companyEmail: string;
+  companyPhone: string;
+  invoiceRemarks: string;
+  invoiceTerms: string;
+  authorisedSignatory: string;
+  signatureUrl: string;
   invoicePrefix: string;
   receiptPrefix: string;
   logoUrl: string;
+  qrCodeUrl: string;
   bankAccountName: string;
   bankAccountNumber: string;
   bankIfsc: string;
   bankName: string;
+  bankBranch: string;
   upiVpa: string;
   smtpHost: string;
   smtpPort: string;
@@ -28,6 +38,28 @@ interface AppSettings {
   reminderDaysAfterDue: number;
   requireMfaForAdmins: boolean;
   smtpPassSet: boolean;
+}
+
+function TextAreaField({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (v: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-medium text-zinc-500">{label}</span>
+      <textarea
+        value={value}
+        rows={3}
+        onChange={(e) => onChange(e.target.value)}
+        className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700"
+      />
+    </label>
+  );
 }
 
 function Field({
@@ -64,6 +96,8 @@ export default function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
+  const [uploadingQr, setUploadingQr] = useState(false);
+  const [qrError, setQrError] = useState<string | null>(null);
 
   useEffect(() => {
     apiFetch<AppSettings>("/settings")
@@ -101,6 +135,30 @@ export default function SettingsPage() {
       setError(err instanceof ApiError ? err.message : "Could not save settings.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleQrUpload(file: File) {
+    setQrError(null);
+    setUploadingQr(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`${API_URL}/settings/qr-code`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${getToken() ?? ""}` },
+        body: formData,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new ApiError(res.status, body?.message ?? "Could not upload the QR code.");
+      }
+      const next = (await res.json()) as AppSettings;
+      setSettings(next);
+    } catch (err) {
+      setQrError(err instanceof ApiError ? err.message : "Could not upload the QR code.");
+    } finally {
+      setUploadingQr(false);
     }
   }
 
@@ -143,7 +201,20 @@ export default function SettingsPage() {
               <Field label="PAN" value={settings.companyPan} onChange={(v) => set("companyPan", v)} />
             </div>
             <Field label="State" value={settings.companyState} onChange={(v) => set("companyState", v)} />
+            <div className="grid grid-cols-2 gap-4">
+              <Field label="Company email" value={settings.companyEmail ?? ""} onChange={(v) => set("companyEmail", v)} />
+              <Field label="Company phone" value={settings.companyPhone ?? ""} onChange={(v) => set("companyPhone", v)} />
+            </div>
             <Field label="Logo URL" value={settings.logoUrl} onChange={(v) => set("logoUrl", v)} />
+          </div>
+        </Card>
+
+        <Card title="Invoice PDF details">
+          <div className="grid grid-cols-1 gap-4">
+            <TextAreaField label="Remarks (printed on invoices)" value={settings.invoiceRemarks ?? ""} onChange={(v) => set("invoiceRemarks", v)} />
+            <TextAreaField label="Terms & conditions" value={settings.invoiceTerms ?? ""} onChange={(v) => set("invoiceTerms", v)} />
+            <Field label="Authorised signatory name" value={settings.authorisedSignatory ?? ""} onChange={(v) => set("authorisedSignatory", v)} />
+            <Field label="Signature image URL (PNG or JPEG)" value={settings.signatureUrl ?? ""} onChange={(v) => set("signatureUrl", v)} />
           </div>
         </Card>
 
@@ -166,7 +237,55 @@ export default function SettingsPage() {
               <Field label="IFSC" value={settings.bankIfsc} onChange={(v) => set("bankIfsc", v)} />
             </div>
             <Field label="Bank name" value={settings.bankName} onChange={(v) => set("bankName", v)} />
+            <Field label="Branch name" value={settings.bankBranch} onChange={(v) => set("bankBranch", v)} />
             <Field label="UPI VPA" value={settings.upiVpa} onChange={(v) => set("upiVpa", v)} />
+
+            <div>
+              <span className="text-sm text-zinc-600">QR code</span>
+              <p className="mt-0.5 text-xs text-zinc-400">
+                Upload your own UPI QR code image to use in overdue reminder emails. If left empty, a QR code is
+                generated automatically from the UPI VPA above.
+              </p>
+              <div className="mt-2 flex items-center gap-4">
+                {settings.qrCodeUrl ? (
+                  <img
+                    src={`${API_URL}${settings.qrCodeUrl}`}
+                    alt="Uploaded QR code"
+                    className="h-20 w-20 rounded-md border border-zinc-200 object-contain"
+                  />
+                ) : (
+                  <div className="flex h-20 w-20 items-center justify-center rounded-md border border-dashed border-zinc-300 text-xs text-zinc-400">
+                    None
+                  </div>
+                )}
+                <div className="flex flex-col gap-2">
+                  <label className="w-fit cursor-pointer rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">
+                    {uploadingQr ? "Uploading…" : "Upload QR image"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      disabled={uploadingQr}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleQrUpload(file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {settings.qrCodeUrl && (
+                    <button
+                      type="button"
+                      onClick={() => set("qrCodeUrl", "")}
+                      className="w-fit text-xs text-red-600 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              {qrError && <p className="mt-2 text-xs text-red-600">{qrError}</p>}
+            </div>
           </div>
         </Card>
 

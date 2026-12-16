@@ -12,6 +12,7 @@ interface EmailLogRow {
   id: string;
   type: string;
   schoolName: string;
+  customerName?: string;
   toEmail: string;
   subject: string;
   status: "QUEUED" | "SENT" | "FAILED" | "BOUNCED";
@@ -114,7 +115,7 @@ export default function EmailLogsPage() {
               columns={[
                 { label: "When", render: (r) => formatDateTime(r.createdAt) },
                 { label: "Type", render: (r) => r.type },
-                { label: "School", render: (r) => r.schoolName },
+                { label: "Customer", render: (r) => r.customerName ?? r.schoolName },
                 { label: "To", render: (r) => r.toEmail },
                 { label: "Subject", render: (r) => <span className="text-zinc-600">{r.subject}</span> },
                 { label: "Status", render: (r) => <StatusBadge status={r.status} /> },

@@ -6,7 +6,11 @@ import { NAV_SECTIONS } from "@/lib/nav";
 
 const HOME = "/dashboard";
 /** Pages opened from the sidebar are top level, so there is nothing to go back up from. */
-const MENU_PAGES = new Set(NAV_SECTIONS.flatMap((section) => section.items.map((item) => item.href)));
+const MENU_PAGES = new Set(
+  NAV_SECTIONS.flatMap((section) =>
+    section.items.map((item) => item.href.split("?")[0]),
+  ),
+);
 /** The sign-in page, and the root that redirects to it, are not places to go back to. */
 const NOT_A_PAGE_TO_RETURN_TO = new Set(["/", "/login"]);
 
@@ -36,20 +40,22 @@ export function BackButton() {
   if (MENU_PAGES.has(pathname)) return null;
 
   return (
-    <button
-      type="button"
-      onClick={() => {
-        const previous = previousPath();
-        if (previous && !NOT_A_PAGE_TO_RETURN_TO.has(previous)) {
-          router.back();
-        } else {
-          router.push(HOME);
-        }
-      }}
-      className="flex items-center gap-1.5 text-sm font-medium text-zinc-500 hover:text-zinc-900"
-    >
-      <ArrowLeft className="h-4 w-4" />
-      Back
-    </button>
+    <div className="px-6 pt-4 print:hidden">
+      <button
+        type="button"
+        onClick={() => {
+          const previous = previousPath();
+          if (previous && !NOT_A_PAGE_TO_RETURN_TO.has(previous)) {
+            router.back();
+          } else {
+            router.push(HOME);
+          }
+        }}
+        className="group inline-flex items-center gap-1.5 rounded-full border border-zinc-200 bg-white py-1.5 pl-3 pr-4 text-sm font-medium text-zinc-600 shadow-sm transition-colors hover:border-indigo-200 hover:bg-indigo-50 hover:text-indigo-700"
+      >
+        <ArrowLeft className="h-4 w-4 transition-transform group-hover:-translate-x-0.5" />
+        Back
+      </button>
+    </div>
   );
 }

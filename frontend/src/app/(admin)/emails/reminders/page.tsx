@@ -10,6 +10,7 @@ interface OverdueRow {
   invoiceId: string;
   invoiceNumber: string;
   schoolName: string;
+  customerName?: string;
   toEmail: string | null;
   dueDate: string | null;
   balanceDue: number;
@@ -75,7 +76,7 @@ export default function RemindersPage() {
       <header>
         <h1 className="text-2xl font-semibold text-zinc-900">Notifications & Reminders</h1>
         <p className="mt-1 text-sm text-zinc-500">
-          Send payment reminder emails to schools with overdue, outstanding balances.
+          Send payment reminder emails to customers with overdue, outstanding balances.
         </p>
       </header>
 
@@ -107,7 +108,7 @@ export default function RemindersPage() {
               filter={filter}
               columns={[
                 { label: "Invoice", render: (r) => r.invoiceNumber },
-                { label: "School", render: (r) => r.schoolName },
+                { label: "Customer", render: (r) => r.customerName ?? r.schoolName },
                 { label: "Contact email", render: (r) => r.toEmail ?? <span className="text-red-600">No email on file</span> },
                 { label: "Due date", render: (r) => formatDate(r.dueDate) },
                 { label: "Balance due", render: (r) => formatCurrency(r.balanceDue), align: "right" },

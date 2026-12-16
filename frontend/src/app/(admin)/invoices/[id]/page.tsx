@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiDownload, apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
@@ -80,6 +80,8 @@ export default function InvoiceDetailPage() {
   const itemsFilter = useDataTableFilter();
   const paymentsFilter = useDataTableFilter();
   const receiptsFilter = useDataTableFilter();
+  const [downloading, setDownloading] = useState(false);
+  const [previewing, setPreviewing] = useState(false);
 
   const load = useCallback(() => {
     apiFetch<InvoiceDetail>(`/invoices/${id}`)
@@ -112,6 +114,58 @@ export default function InvoiceDetailPage() {
     }
   }
 
+  async function handlePreview() {
+    setActionError(null);
+    setPreviewing(true);
+    // Opened before the request so the browser does not treat it as a blocked pop-up.
+    const tab = window.open("", "_blank");
+    try {
+      const { blob } = await apiDownload(`/invoices/${id}/pdf?inline=1`);
+      const url = URL.createObjectURL(blob);
+      if (tab) {
+        tab.location.href = url;
+      } else {
+        URL.revokeObjectURL(url);
+        setActionError("Pop-ups are blocked. Please allow pop-ups for this site and try again.");
+        return;
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch (err) {
+      tab?.close();
+      if (err instanceof ApiError && err.status === 401) {
+        router.push("/login");
+        return;
+      }
+      setActionError(err instanceof ApiError ? err.message : "Could not preview this invoice PDF.");
+    } finally {
+      setPreviewing(false);
+    }
+  }
+
+  async function handleDownload() {
+    setActionError(null);
+    setDownloading(true);
+    try {
+      const { blob, filename } = await apiDownload(`/invoices/${id}/pdf`);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = filename ?? `${invoice?.invoiceNumber ?? "invoice"}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        router.push("/login");
+        return;
+      }
+      setActionError(err instanceof ApiError ? err.message : "Could not download this invoice PDF.");
+    } finally {
+      setDownloading(false);
+    }
+  }
+
   if (error) {
     return (
       <div className="flex flex-1 items-center justify-center">
@@ -139,6 +193,20 @@ export default function InvoiceDetailPage() {
           </p>
         </div>
         <div className="flex items-center gap-3">
+          <button
+            onClick={handlePreview}
+            disabled={previewing}
+            className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+          >
+            {previewing ? "Opening..." : "Preview PDF"}
+          </button>
+          <button
+            onClick={handleDownload}
+            disabled={downloading}
+            className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-50"
+          >
+            {downloading ? "Preparing PDF..." : "Download PDF"}
+          </button>
           {invoice.balanceDue > 0 && invoice.status !== "CANCELLED" && (
             <Link
               href={`/payments/submissions?invoiceId=${invoice.id}`}

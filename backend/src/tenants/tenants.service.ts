@@ -381,5 +381,11 @@ export class TenantsService {
         throw new BadRequestException('Each contact needs a name and email.');
       }
     }
+    if (input.pan?.trim() && input.pan.trim().length > 10) {
+      throw new BadRequestException('PAN must be at most 10 characters.');
+    }
+    if (input.gstin?.trim() && input.gstin.trim().length > 15) {
+      throw new BadRequestException('GSTIN must be at most 15 characters.');
+    }
   }
 }
