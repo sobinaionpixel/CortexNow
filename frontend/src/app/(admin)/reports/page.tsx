@@ -85,7 +85,7 @@ const REPORTS: ReportDef[] = [
   },
   {
     key: "student-count",
-    label: "Student count changes",
+    label: "User count changes",
     endpoint: "/reports/student-count",
     columns: [
       { label: "School", render: (r) => String(r.schoolName) },
@@ -211,7 +211,7 @@ export default function ReportsPage() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `${report.key}-report.csv`;
+    a.download = `${report.key.replace(/^student-/, "user-")}-report.csv`;
     a.click();
     URL.revokeObjectURL(url);
   }

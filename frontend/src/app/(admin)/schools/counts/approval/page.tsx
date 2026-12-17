@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
@@ -95,7 +95,7 @@ export default function CountApprovalPage() {
         <div>
           <h1 className="text-2xl font-semibold text-zinc-900">Count Approval</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            A full audit history of every student count change, who made it and when.
+            A full audit history of every user count change, who made it and when.
           </p>
         </div>
         <Link
@@ -127,12 +127,12 @@ export default function CountApprovalPage() {
       <div className="mt-6">
         <Card title={changes ? `${changes.length} changes` : "Count changes"}>
           {changes === null ? (
-            <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
+            <p className="py-4 text-center text-sm text-zinc-400">Loadingâ€¦</p>
           ) : (
             <DataTable
               rows={changes}
               rowKey={(row) => row.id}
-              empty="No student count changes have been recorded yet."
+              empty="No user count changes have been recorded yet."
               filter={filter}
               columns={[
                 { label: "When", render: (r) => formatDateTime(r.createdAt) },
@@ -144,7 +144,7 @@ export default function CountApprovalPage() {
                     </Link>
                   ),
                 },
-                { label: "Previous → New", render: (r) => `${r.previousCount} → ${r.newCount}` },
+                { label: "Previous â†’ New", render: (r) => `${r.previousCount} â†’ ${r.newCount}` },
                 {
                   label: "Difference",
                   render: (r) => (
@@ -188,7 +188,7 @@ export default function CountApprovalPage() {
                         </button>
                       </div>
                     ) : (
-                      <span className="text-xs text-zinc-400">—</span>
+                      <span className="text-xs text-zinc-400">â€”</span>
                     ),
                   align: "right",
                 },
@@ -201,3 +201,4 @@ export default function CountApprovalPage() {
     </div>
   );
 }
+

@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
@@ -51,9 +51,9 @@ export default function StudentCountsPage() {
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Student Count Management</h1>
+          <h1 className="text-2xl font-semibold text-zinc-900">User Count Management</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            The student count determines the subscription amount. Revise a customer&apos;s count to adjust its
+            The user count determines the subscription amount. Revise a school&apos;s count to adjust its
             billing.
           </p>
         </div>
@@ -80,7 +80,7 @@ export default function StudentCountsPage() {
       <div className="mt-6">
         <Card title={subscriptions ? `${subscriptions.length} subscriptions` : "Subscriptions"}>
           {subscriptions === null ? (
-            <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
+            <p className="py-4 text-center text-sm text-zinc-400">Loadingâ€¦</p>
           ) : (
             <DataTable
               rows={subscriptions}
@@ -108,7 +108,7 @@ export default function StudentCountsPage() {
                   ),
                   align: "right",
                 },
-                { label: "Rate / student", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
+                { label: "Rate / user", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
                 { label: "Current amount", render: (r) => formatCurrency(r.currentAmount), align: "right" },
                 {
                   label: "",
@@ -129,3 +129,4 @@ export default function StudentCountsPage() {
     </div>
   );
 }
+

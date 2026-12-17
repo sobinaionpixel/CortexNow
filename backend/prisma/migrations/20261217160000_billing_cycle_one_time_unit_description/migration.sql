@@ -1,0 +1,14 @@
+-- Add ONE_TIME to BillingCycle enum
+ALTER TABLE billing_plans
+  MODIFY COLUMN billing_cycle ENUM('ONE_TIME','MONTHLY','QUARTERLY','HALF_YEARLY','ANNUAL','CUSTOM') NOT NULL DEFAULT 'MONTHLY';
+
+ALTER TABLE billing_options
+  MODIFY COLUMN billing_cycle ENUM('ONE_TIME','MONTHLY','QUARTERLY','HALF_YEARLY','ANNUAL','CUSTOM') NULL,
+  MODIFY COLUMN installment_frequency ENUM('ONE_TIME','MONTHLY','QUARTERLY','HALF_YEARLY','ANNUAL','CUSTOM') NULL;
+
+ALTER TABLE subscriptions
+  MODIFY COLUMN billing_cycle ENUM('ONE_TIME','MONTHLY','QUARTERLY','HALF_YEARLY','ANNUAL','CUSTOM') NOT NULL DEFAULT 'MONTHLY';
+
+-- Add unit_description to billing_plans
+ALTER TABLE billing_plans
+  ADD COLUMN unit_description VARCHAR(100) NULL AFTER pricing_basis;

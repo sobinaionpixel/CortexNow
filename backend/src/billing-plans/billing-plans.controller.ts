@@ -12,8 +12,13 @@ export class BillingPlansController {
   ) {}
 
   @Get()
-  list() {
-    return this.plans.list();
+  list(
+    @Query('group') group?: string,
+    @Query('chargeType') chargeType?: string,
+    @Query('isActive') isActive?: string,
+  ) {
+    const isActiveBool = isActive === 'true' ? true : isActive === 'false' ? false : undefined;
+    return this.plans.list(group, chargeType, isActiveBool);
   }
 
   @Get(':id')

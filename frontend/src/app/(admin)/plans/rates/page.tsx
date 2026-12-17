@@ -131,7 +131,7 @@ export default function RateManagementPage() {
 
     const rate = Number(ratePerStudent);
     if (!rate || rate <= 0) {
-      setFormError("Rate per student must be greater than zero.");
+      setFormError("Rate per user must be greater than zero.");
       return;
     }
     if (!effectiveFrom) {
@@ -282,7 +282,7 @@ export default function RateManagementPage() {
 
               <div className="grid grid-cols-2 gap-4">
                 <label className="block text-sm">
-                  <span className="text-zinc-600">Rate / student (₹)</span>
+                  <span className="text-zinc-600">Rate / user (₹)</span>
                   <input
                     type="number"
                     min={0}
@@ -365,7 +365,7 @@ export default function RateManagementPage() {
                   ),
                 },
                 { label: "Scope", render: (r) => (r.scope === "PLAN_WIDE" ? "All schools" : r.scopeName ?? "—") },
-                { label: "Rate / student", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
+                { label: "Rate / user", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
                 { label: "Effective from", render: (r) => formatDate(r.effectiveFrom) },
                 { label: "Effective to", render: (r) => formatDate(r.effectiveTo) },
                 {

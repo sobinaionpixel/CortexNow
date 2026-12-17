@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useEffect, useState, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -10,7 +10,7 @@ import { NAV_SECTIONS } from "@/lib/nav";
 const HOME = "/dashboard";
 const MENU_PAGES = new Set(
   NAV_SECTIONS.flatMap((section) =>
-    section.items.map((item) => item.href.split("?")[0]),
+    section.items.flatMap((item) => ("children" in item ? item.children : [item]).map((page) => page.href.split("?")[0])),
   ),
 );
 const NOT_A_PAGE_TO_RETURN_TO = new Set(["/", "/login"]);
@@ -74,7 +74,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   }
 
   if (!ready) {
-    return <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">Loading…</div>;
+    return <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">Loadingâ€¦</div>;
   }
 
   return (
@@ -103,3 +103,4 @@ export function AdminShell({ children }: { children: ReactNode }) {
     </div>
   );
 }
+

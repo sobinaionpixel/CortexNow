@@ -1,4 +1,4 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -37,7 +37,7 @@ export default function CustomerCategoriesPage() {
           router.push("/login");
           return;
         }
-        setError(err instanceof ApiError ? err.message : "Could not load customer categories.");
+        setError(err instanceof ApiError ? err.message : "Could not load industry segments.");
       });
   }, [router]);
 
@@ -110,9 +110,9 @@ export default function CustomerCategoriesPage() {
     <div className="mx-auto w-full max-w-4xl flex-1 px-6 py-8">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Customer Categories</h1>
+          <h1 className="text-2xl font-semibold text-zinc-900">Industry Segments</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            The industries CortexNow customers belong to — education, retail, healthcare and more.
+            The industries CortexNow customers belong to â€” education, retail, healthcare and more.
           </p>
         </div>
         <button
@@ -161,7 +161,7 @@ export default function CustomerCategoriesPage() {
                   disabled={saving}
                   className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
                 >
-                  {saving ? "Saving…" : editingId ? "Save changes" : "Add category"}
+                  {saving ? "Savingâ€¦" : editingId ? "Save changes" : "Add category"}
                 </button>
                 {editingId && (
                   <button
@@ -189,7 +189,7 @@ export default function CustomerCategoriesPage() {
             dateFilter={false}
             columns={[
               { label: "Name", render: (r) => r.name },
-              { label: "Description", render: (r) => r.description ?? "—" },
+              { label: "Description", render: (r) => r.description ?? "â€”" },
             ]}
           />
         </div>
@@ -198,16 +198,16 @@ export default function CustomerCategoriesPage() {
       <div className="mt-6">
         <Card title={categories ? `${categories.length} categories` : "Categories"}>
           {categories === null ? (
-            <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
+            <p className="py-4 text-center text-sm text-zinc-400">Loadingâ€¦</p>
           ) : (
             <DataTable
               rows={categories}
               rowKey={(row) => row.id}
-              empty="No customer categories yet."
+              empty="No industry segments yet."
               filter={filter}
               columns={[
                 { label: "Name", render: (r) => <span className="font-medium text-zinc-900">{r.name}</span> },
-                { label: "Description", render: (r) => r.description ?? "—" },
+                { label: "Description", render: (r) => r.description ?? "â€”" },
                 { label: "Customers", render: (r) => r.customerCount, align: "right" },
                 {
                   label: "",
@@ -239,3 +239,4 @@ export default function CustomerCategoriesPage() {
     </div>
   );
 }
+
