@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Pencil, Plus, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
@@ -66,6 +66,7 @@ export default function RateManagementPage() {
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   function load() {
     apiFetch<RateRow[]>("/billing-rates")
@@ -102,7 +103,26 @@ export default function RateManagementPage() {
     setRatePerStudent(String(row.ratePerStudent));
     setEffectiveFrom(row.effectiveFrom.slice(0, 10));
     setFormError(null);
+    setError(null);
     setShowForm(true);
+  }
+
+  async function handleDelete(id: string) {
+    if (!confirm("Delete this rate? This cannot be undone.")) return;
+    setDeletingId(id);
+    try {
+      await apiFetch(`/billing-rates/${id}`, { method: "DELETE" });
+      if (editingId === id) {
+        resetForm();
+        setShowForm(false);
+      }
+      setError(null);
+      load();
+    } catch (err) {
+      setError(err instanceof ApiError ? err.message : "Could not delete this rate.");
+    } finally {
+      setDeletingId(null);
+    }
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -357,14 +377,25 @@ export default function RateManagementPage() {
                   ),
                 },
                 {
-                  label: "",
+                  label: "Action",
                   render: (r) => (
-                    <button
-                      onClick={() => startEdit(r)}
-                      className="text-xs font-medium text-zinc-500 hover:text-zinc-900 hover:underline"
-                    >
-                      Edit
-                    </button>
+                    <div className="flex items-center justify-end gap-2">
+                      <button
+                        onClick={() => startEdit(r)}
+                        className="rounded p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                        title="Edit"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(r.id)}
+                        disabled={deletingId === r.id}
+                        className="rounded p-1 text-zinc-400 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                        title="Delete"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   ),
                   align: "right",
                 },

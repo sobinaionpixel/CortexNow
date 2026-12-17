@@ -3,8 +3,7 @@ import type { PaymentStatus, VerificationDecision } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NumberSequenceService } from '../common/number-sequence.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
-import { MailService } from '../emails/mail.service.js';
-import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
+import { SettingsService } from '../settings/settings.service.js';
 import { calendarDate, isUniqueViolation, optionalText, positiveMoney, round2 } from '../common/validation.js';
 
 interface RecordPaymentInput {
@@ -35,8 +34,7 @@ export class PaymentsService {
     private readonly prisma: PrismaService,
     private readonly sequences: NumberSequenceService,
     private readonly auditLog: AuditLogService,
-    private readonly mail: MailService,
-    private readonly templateDefinitions: EmailTemplateDefinitionsService,
+    private readonly settings: SettingsService,
   ) {}
 
   async list(status?: string) {
@@ -265,8 +263,11 @@ export class PaymentsService {
           });
         }
 
-        const seqValue = await this.sequences.next('RECEIPT', String(new Date().getUTCFullYear()), tx);
-        const receiptNumber = `RCPT-${new Date().getUTCFullYear()}-${String(seqValue).padStart(4, '0')}`;
+        const appSettings = await this.settings.getRaw();
+        const receiptPrefix = appSettings.receiptPrefix?.trim() || 'RCPT';
+        const receiptYear = new Date().getUTCFullYear();
+        const seqValue = await this.sequences.next('RECEIPT', String(receiptYear), tx);
+        const receiptNumber = `${receiptPrefix}-${receiptYear}-${String(seqValue).padStart(4, '0')}`;
 
         const receipt = await tx.receipt.create({
           data: {
@@ -326,32 +327,6 @@ export class PaymentsService {
         after: { receiptNumber: result.receipt.receiptNumber, amountReceived: result.receipt.amountReceived },
       });
 
-      const receiptContact =
-        payment.tenant?.contacts.find((c) => c.receivesReceipts) ?? payment.tenant?.contacts[0] ?? null;
-      if (receiptContact?.email) {
-        const receiptVars = {
-          receiptNumber: result.receipt.receiptNumber,
-          customerName: payment.tenant?.name ?? '—',
-          amountReceived: String(result.receipt.amountReceived),
-        };
-        const receiptTemplated = await this.templateDefinitions.render('RECEIPT_GENERATED', receiptVars);
-        await this.mail.send({
-          type: 'RECEIPT',
-          toEmail: receiptContact.email,
-          subject: receiptTemplated?.subject ?? `Payment receipt ${result.receipt.receiptNumber}`,
-          body:
-            receiptTemplated?.body ??
-            `We have received your payment of ₹${result.receipt.amountReceived}. Receipt ${result.receipt.receiptNumber} is attached for your records.`,
-          details: [
-            { label: 'Receipt number', value: result.receipt.receiptNumber },
-            { label: 'Customer', value: payment.tenant?.name ?? '—' },
-            { label: 'Amount received', value: `₹${result.receipt.amountReceived}` },
-          ],
-          tenantId: payment.tenantId,
-          receiptId: result.receipt.id,
-          dedupeKey: `RECEIPT-${result.receipt.id}`,
-        });
-      }
     }
 
     return result.payment;

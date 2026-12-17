@@ -14,11 +14,16 @@ export interface AppSettings {
   companyPhone: string;
   invoiceRemarks: string;
   invoiceTerms: string;
+  invoiceDeclaration: string;
+  receiptTerms: string;
+  receiptDeclaration: string;
   authorisedSignatory: string;
   signatureUrl: string;
   invoicePrefix: string;
   receiptPrefix: string;
   logoUrl: string;
+  logoWidth: number;
+  logoHeight: number;
   qrCodeUrl: string;
   bankAccountName: string;
   bankAccountNumber: string;
@@ -46,11 +51,16 @@ const DEFAULTS: AppSettings = {
   companyPhone: '',
   invoiceRemarks: '',
   invoiceTerms: '',
+  invoiceDeclaration: '',
+  receiptTerms: '',
+  receiptDeclaration: '',
   authorisedSignatory: '',
   signatureUrl: '',
   invoicePrefix: 'CN',
   receiptPrefix: 'RCPT',
   logoUrl: '',
+  logoWidth: 56,
+  logoHeight: 56,
   qrCodeUrl: '',
   bankAccountName: '',
   bankAccountNumber: '',

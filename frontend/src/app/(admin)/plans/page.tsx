@@ -3,7 +3,7 @@
 import { useEffect, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus } from "lucide-react";
+import { Plus, Pencil, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
@@ -43,6 +43,69 @@ export default function BillingPlansPage() {
   const [dueDays, setDueDays] = useState("15");
   const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+
+  const [editingPlan, setEditingPlan] = useState<PlanRow | null>(null);
+  const [editCode, setEditCode] = useState("");
+  const [editName, setEditName] = useState("");
+  const [editDescription, setEditDescription] = useState("");
+  const [editDefaultRate, setEditDefaultRate] = useState("");
+  const [editDueDays, setEditDueDays] = useState("");
+  const [editIsActive, setEditIsActive] = useState(true);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [editSaving, setEditSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
+  async function handleDelete(plan: PlanRow) {
+    if (!confirm(`Delete "${plan.name}"? This cannot be undone.`)) return;
+    setDeletingId(plan.id);
+    try {
+      await apiFetch(`/plans/${plan.id}`, { method: "DELETE" });
+      load();
+    } catch (err) {
+      alert(err instanceof ApiError ? err.message : "Could not delete the plan.");
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  function openEdit(plan: PlanRow) {
+    setEditingPlan(plan);
+    setEditCode(plan.code);
+    setEditName(plan.name);
+    setEditDescription("");
+    setEditDefaultRate(String(plan.defaultRate));
+    setEditDueDays(String(plan.dueDays));
+    setEditIsActive(plan.isActive);
+    setEditError(null);
+  }
+
+  async function handleEdit(e: FormEvent) {
+    e.preventDefault();
+    if (!editingPlan) return;
+    setEditError(null);
+    const rate = Number(editDefaultRate);
+    if (!rate || rate <= 0) { setEditError("Default rate must be greater than zero."); return; }
+    setEditSaving(true);
+    try {
+      await apiFetch(`/plans/${editingPlan.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          code: editCode.trim(),
+          name: editName.trim(),
+          description: editDescription.trim() || undefined,
+          defaultRate: rate,
+          dueDays: Number(editDueDays) || 15,
+          isActive: editIsActive,
+        }),
+      });
+      setEditingPlan(null);
+      load();
+    } catch (err) {
+      setEditError(err instanceof ApiError ? err.message : "Could not update the plan.");
+    } finally {
+      setEditSaving(false);
+    }
+  }
 
   function load() {
     apiFetch<PlanRow[]>("/plans")
@@ -199,6 +262,52 @@ export default function BillingPlansPage() {
         </div>
       )}
 
+      {editingPlan && (
+        <div className="mt-6">
+          <Card title={`Edit — ${editingPlan.name}`}>
+            <form onSubmit={handleEdit} className="space-y-4">
+              {editError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{editError}</p>}
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Plan code *</span>
+                  <input value={editCode} onChange={(e) => setEditCode(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none" />
+                </label>
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Plan name *</span>
+                  <input value={editName} onChange={(e) => setEditName(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none" />
+                </label>
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Default rate / student (₹) *</span>
+                  <input type="number" min={0} step="0.01" value={editDefaultRate} onChange={(e) => setEditDefaultRate(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none" />
+                </label>
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Due days</span>
+                  <input type="number" min={0} value={editDueDays} onChange={(e) => setEditDueDays(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none" />
+                </label>
+                <label className="flex items-center gap-2 text-sm text-zinc-700 pt-5">
+                  <input type="checkbox" checked={editIsActive} onChange={(e) => setEditIsActive(e.target.checked)} />
+                  Active
+                </label>
+              </div>
+              <div className="flex gap-2">
+                <button type="submit" disabled={editSaving}
+                  className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50">
+                  {editSaving ? "Saving…" : "Save changes"}
+                </button>
+                <button type="button" onClick={() => setEditingPlan(null)}
+                  className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50">
+                  Cancel
+                </button>
+              </div>
+            </form>
+          </Card>
+        </div>
+      )}
+
       {plans && (
         <div className="mt-6">
           <DataTableToolbar
@@ -248,6 +357,28 @@ export default function BillingPlansPage() {
                     >
                       {r.isActive ? "Active" : "Inactive"}
                     </span>
+                  ),
+                },
+                {
+                  label: "Action",
+                  render: (r) => (
+                    <div className="flex items-center gap-2">
+                      <button
+                        onClick={() => openEdit(r)}
+                        title="Edit"
+                        className="rounded p-1.5 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-800"
+                      >
+                        <Pencil className="h-4 w-4" />
+                      </button>
+                      <button
+                        onClick={() => handleDelete(r)}
+                        disabled={deletingId === r.id}
+                        title="Delete"
+                        className="rounded p-1.5 text-zinc-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-40"
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    </div>
                   ),
                 },
               ]}

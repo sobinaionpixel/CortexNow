@@ -137,7 +137,7 @@ export default function CountApprovalPage() {
               columns={[
                 { label: "When", render: (r) => formatDateTime(r.createdAt) },
                 {
-                  label: "School",
+                  label: "Customer",
                   render: (r) => (
                     <Link href={`/schools/counts/${r.subscriptionId}`} className="font-medium text-zinc-900 hover:underline">
                       {r.schoolName}

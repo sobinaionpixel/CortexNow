@@ -91,6 +91,18 @@ export class EmailLogsService {
   }
 
   async listOverdueForReminders() {
+    // Ensure invoices past their due date are marked OVERDUE before querying.
+    const now = new Date();
+    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    await this.prisma.invoice.updateMany({
+      where: {
+        status: { in: ['ISSUED', 'PARTIALLY_PAID'] },
+        dueDate: { lt: today },
+        balanceDue: { gt: 0 },
+      },
+      data: { status: 'OVERDUE' },
+    });
+
     const invoices = await this.prisma.invoice.findMany({
       where: { status: 'OVERDUE', balanceDue: { gt: 0 } },
       include: { tenant: { include: { contacts: true } } },

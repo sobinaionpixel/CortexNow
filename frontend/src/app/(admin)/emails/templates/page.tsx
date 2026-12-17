@@ -145,7 +145,12 @@ function EditorModal({
               <p className="py-6 text-center text-sm text-zinc-400">Rendering preview…</p>
             ) : tab === "rendered" ? (
               <div className="mt-3 overflow-hidden rounded-lg border border-zinc-200">
-                <iframe title="Rendered preview" srcDoc={preview.html} className="h-[420px] w-full bg-zinc-50" sandbox="" />
+                <iframe
+                  title="Rendered preview"
+                  srcDoc={preview.html.replace(/src="(\/uploads\/[^"]+)"/g, `src="${process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000"}$1"`)}
+                  className="h-[420px] w-full bg-zinc-50"
+                  sandbox=""
+                />
               </div>
             ) : (
               <pre className="mt-3 h-[420px] overflow-auto rounded-lg bg-zinc-900 p-4 text-xs text-zinc-100">

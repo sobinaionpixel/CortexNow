@@ -1,6 +1,10 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
+import { MailService } from '../emails/mail.service.js';
+import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { InvoicePdfService } from './invoice-pdf.service.js';
 import { optionalText } from '../common/validation.js';
 
 @Injectable()
@@ -8,6 +12,10 @@ export class InvoicesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly mail: MailService,
+    private readonly templateDefinitions: EmailTemplateDefinitionsService,
+    private readonly settings: SettingsService,
+    private readonly invoicePdf: InvoicePdfService,
   ) {}
 
   async markOverdueInvoices() {
@@ -31,6 +39,14 @@ export class InvoicesService {
       include: { tenant: true },
       orderBy: { createdAt: 'desc' },
     });
+
+    const sentInvoiceIds = new Set(
+      (await this.prisma.emailLog.findMany({
+        where: { invoiceId: { in: invoices.map((i) => i.id) }, type: 'INVOICE', status: { not: 'FAILED' } },
+        select: { invoiceId: true },
+      })).map((e) => e.invoiceId as string),
+    );
+
     return invoices.map((inv) => ({
       id: inv.id,
       invoiceNumber: inv.invoiceNumber,
@@ -40,6 +56,7 @@ export class InvoicesService {
       totalAmount: inv.totalAmount,
       amountPaid: inv.amountPaid,
       balanceDue: inv.balanceDue,
+      emailSent: sentInvoiceIds.has(inv.id),
       issueDate: inv.issueDate,
       dueDate: inv.dueDate,
     }));
@@ -145,5 +162,124 @@ export class InvoicesService {
     });
 
     return this.getById(id);
+  }
+
+  async sendReminder(id: string, adminId: string) {
+    const invoice = await this.prisma.invoice.findUnique({
+      where: { id },
+      include: { tenant: { include: { contacts: true } } },
+    });
+    if (!invoice || !invoice.tenant) throw new NotFoundException('Invoice not found.');
+    if (Number(invoice.balanceDue) <= 0) {
+      throw new BadRequestException('This invoice has no outstanding balance.');
+    }
+
+    const contact =
+      invoice.tenant.contacts.find((c) => c.receivesInvoices) ?? invoice.tenant.contacts[0] ?? null;
+    if (!contact?.email) {
+      throw new BadRequestException('This customer has no contact email on file.');
+    }
+
+    const appSettings = await this.settings.get();
+    const amountPaid = Number(invoice.amountPaid ?? 0);
+    const balanceDue = Number(invoice.balanceDue);
+    const dueDate = invoice.dueDate?.toISOString().slice(0, 10) ?? '—';
+
+    const emailLog = await this.mail.send({
+      type: 'INVOICE',
+      toEmail: contact.email,
+      subject: `Payment reminder: Balance due on Invoice ${invoice.invoiceNumber} — ${invoice.tenant.name}`,
+      body: `Dear ${invoice.tenant.name},\n\nThis is a reminder that invoice ${invoice.invoiceNumber} has an outstanding balance of ₹${balanceDue}.\n\nAmount paid so far: ₹${amountPaid}\nBalance remaining: ₹${balanceDue}\nDue date: ${dueDate}\n\nPlease arrange payment at your earliest convenience.\n\n${appSettings.companyName || 'CortexNow'}`,
+      details: [
+        { label: 'Invoice number', value: invoice.invoiceNumber ?? '—' },
+        { label: 'Customer', value: invoice.tenant.name },
+        { label: 'Total amount', value: `₹${invoice.totalAmount}` },
+        { label: 'Amount paid', value: `₹${amountPaid}` },
+        { label: 'Balance due', value: `₹${balanceDue}` },
+        ...(invoice.dueDate ? [{ label: 'Due date', value: dueDate }] : []),
+      ],
+      amountDue: balanceDue,
+      tenantId: invoice.tenantId,
+      invoiceId: invoice.id,
+      dedupeKey: `INVOICE-REMINDER-${invoice.id}-${Date.now()}`,
+    });
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'EMAIL_SENT',
+      entityType: 'Invoice',
+      entityId: invoice.id,
+      tenantId: invoice.tenantId,
+      after: { type: 'reminder', toEmail: contact.email, balanceDue, status: emailLog.status },
+    });
+
+    if (emailLog.status === 'FAILED') {
+      throw new BadRequestException(emailLog.errorMessage ?? 'Could not send the reminder.');
+    }
+
+    return { status: emailLog.status, toEmail: contact.email };
+  }
+
+  async sendEmail(id: string, adminId: string) {
+    const invoice = await this.prisma.invoice.findUnique({
+      where: { id },
+      include: { tenant: { include: { contacts: true } } },
+    });
+    if (!invoice || !invoice.tenant) throw new NotFoundException('Invoice not found.');
+
+    const contact =
+      invoice.tenant.contacts.find((c) => c.receivesInvoices) ?? invoice.tenant.contacts[0] ?? null;
+    if (!contact?.email) {
+      throw new BadRequestException('This customer has no contact email on file.');
+    }
+
+    const appSettings = await this.settings.get();
+    const vars = {
+      invoiceNumber: invoice.invoiceNumber ?? '—',
+      customerName: invoice.tenant.name,
+      billingPeriod: invoice.billingPeriod,
+      totalDue: String(invoice.totalAmount),
+      dueDate: invoice.dueDate?.toISOString().slice(0, 10) ?? '—',
+      companyName: appSettings.companyName || 'CortexNow',
+    };
+    const templated = await this.templateDefinitions.render('INVOICE_ISSUED', vars);
+
+    const pdf = await this.invoicePdf.generate(id).catch(() => null);
+
+    const emailLog = await this.mail.send({
+      type: 'INVOICE',
+      toEmail: contact.email,
+      subject: templated?.subject ?? `Invoice ${invoice.invoiceNumber} — ${invoice.tenant.name}`,
+      body:
+        templated?.body ??
+        `Invoice ${invoice.invoiceNumber} for ${invoice.billingPeriod} has been issued to ${invoice.tenant.name}. Total due: ₹${invoice.totalAmount}.`,
+      details: [
+        { label: 'Invoice number', value: invoice.invoiceNumber ?? '—' },
+        { label: 'Billing period', value: invoice.billingPeriod },
+        { label: 'Customer', value: invoice.tenant.name },
+        { label: 'Total due', value: `₹${invoice.totalAmount}` },
+        ...(invoice.dueDate ? [{ label: 'Due date', value: invoice.dueDate.toISOString().slice(0, 10) }] : []),
+      ],
+      amountDue: Number(invoice.totalAmount),
+      tenantId: invoice.tenantId,
+      invoiceId: invoice.id,
+      dedupeKey: `INVOICE-RESEND-${invoice.id}-${Date.now()}`,
+      attachments: pdf ? [{ filename: pdf.filename, content: pdf.buffer, contentType: 'application/pdf' }] : undefined,
+    });
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'EMAIL_SENT',
+      entityType: 'Invoice',
+      entityId: invoice.id,
+      tenantId: invoice.tenantId,
+      after: { toEmail: contact.email, status: emailLog.status },
+    });
+
+    if (emailLog.status === 'FAILED') {
+      throw new BadRequestException(emailLog.errorMessage ?? 'Could not send the email.');
+    }
+
+    return { status: emailLog.status, toEmail: contact.email };
   }
 }

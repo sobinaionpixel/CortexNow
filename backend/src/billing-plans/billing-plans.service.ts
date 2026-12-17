@@ -158,6 +158,14 @@ export class BillingPlansService {
     return updated;
   }
 
+  async delete(id: string, adminId: string) {
+    const plan = await this.prisma.billingPlan.findUnique({ where: { id }, include: { _count: { select: { subscriptions: true } } } });
+    if (!plan) throw new NotFoundException('Billing plan not found.');
+    if (plan._count.subscriptions > 0) throw new BadRequestException('Cannot delete a plan that has active subscriptions.');
+    await this.prisma.billingPlan.delete({ where: { id } });
+    await this.auditLog.record({ actorId: adminId, action: 'PLAN_DELETED', entityType: 'BillingPlan', entityId: id, before: plan });
+  }
+
   private validate(input: PlanInput) {
     if (!input.code?.trim()) throw new BadRequestException('Plan code is required.');
     if (!input.name?.trim()) throw new BadRequestException('Plan name is required.');

@@ -17,11 +17,16 @@ interface AppSettings {
   companyPhone: string;
   invoiceRemarks: string;
   invoiceTerms: string;
+  invoiceDeclaration: string;
+  receiptTerms: string;
+  receiptDeclaration: string;
   authorisedSignatory: string;
   signatureUrl: string;
   invoicePrefix: string;
   receiptPrefix: string;
   logoUrl: string;
+  logoWidth: number;
+  logoHeight: number;
   qrCodeUrl: string;
   bankAccountName: string;
   bankAccountNumber: string;
@@ -98,6 +103,8 @@ export default function SettingsPage() {
   const [saved, setSaved] = useState(false);
   const [uploadingQr, setUploadingQr] = useState(false);
   const [qrError, setQrError] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
 
   useEffect(() => {
     apiFetch<AppSettings>("/settings")
@@ -135,6 +142,30 @@ export default function SettingsPage() {
       setError(err instanceof ApiError ? err.message : "Could not save settings.");
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function handleLogoUpload(file: File) {
+    setLogoError(null);
+    setUploadingLogo(true);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      const res = await fetch(`${API_URL}/settings/logo`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${getToken() ?? ""}` },
+        body: formData,
+      });
+      if (!res.ok) {
+        const body = await res.json().catch(() => null);
+        throw new ApiError(res.status, body?.message ?? "Could not upload the logo.");
+      }
+      const next = (await res.json()) as AppSettings;
+      setSettings(next);
+    } catch (err) {
+      setLogoError(err instanceof ApiError ? err.message : "Could not upload the logo.");
+    } finally {
+      setUploadingLogo(false);
     }
   }
 
@@ -205,7 +236,72 @@ export default function SettingsPage() {
               <Field label="Company email" value={settings.companyEmail ?? ""} onChange={(v) => set("companyEmail", v)} />
               <Field label="Company phone" value={settings.companyPhone ?? ""} onChange={(v) => set("companyPhone", v)} />
             </div>
-            <Field label="Logo URL" value={settings.logoUrl} onChange={(v) => set("logoUrl", v)} />
+            <div>
+              <span className="text-sm text-zinc-600">Company logo</span>
+              <div className="mt-2 flex items-center gap-4">
+                {settings.logoUrl ? (
+                  <img
+                    src={settings.logoUrl.startsWith("/uploads") ? `${API_URL}${settings.logoUrl}` : settings.logoUrl}
+                    alt="Company logo"
+                    className="h-20 w-20 rounded-md border border-zinc-200 object-contain"
+                  />
+                ) : (
+                  <div className="flex h-20 w-20 items-center justify-center rounded-md border border-dashed border-zinc-300 text-xs text-zinc-400">
+                    None
+                  </div>
+                )}
+                <div className="flex flex-col gap-2">
+                  <label className="w-fit cursor-pointer rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50">
+                    {uploadingLogo ? "Uploading…" : "Upload logo"}
+                    <input
+                      type="file"
+                      accept="image/png,image/jpeg,image/webp"
+                      className="hidden"
+                      disabled={uploadingLogo}
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (file) handleLogoUpload(file);
+                        e.target.value = "";
+                      }}
+                    />
+                  </label>
+                  {settings.logoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => set("logoUrl", "")}
+                      className="w-fit text-xs text-red-600 hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+              {logoError && <p className="mt-2 text-xs text-red-600">{logoError}</p>}
+              <div className="mt-3 flex items-center gap-3">
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-zinc-500">Width (px)</span>
+                  <input
+                    type="number"
+                    min={20}
+                    max={300}
+                    value={settings.logoWidth}
+                    onChange={(e) => set("logoWidth", Number(e.target.value))}
+                    className="w-20 rounded-md border border-zinc-300 px-2 py-1.5 text-sm text-zinc-700"
+                  />
+                </label>
+                <label className="block">
+                  <span className="mb-1 block text-xs font-medium text-zinc-500">Height (px)</span>
+                  <input
+                    type="number"
+                    min={20}
+                    max={300}
+                    value={settings.logoHeight}
+                    onChange={(e) => set("logoHeight", Number(e.target.value))}
+                    className="w-20 rounded-md border border-zinc-300 px-2 py-1.5 text-sm text-zinc-700"
+                  />
+                </label>
+              </div>
+            </div>
           </div>
         </Card>
 
@@ -213,8 +309,16 @@ export default function SettingsPage() {
           <div className="grid grid-cols-1 gap-4">
             <TextAreaField label="Remarks (printed on invoices)" value={settings.invoiceRemarks ?? ""} onChange={(v) => set("invoiceRemarks", v)} />
             <TextAreaField label="Terms & conditions" value={settings.invoiceTerms ?? ""} onChange={(v) => set("invoiceTerms", v)} />
+            <TextAreaField label="Digital document declaration" value={settings.invoiceDeclaration ?? ""} onChange={(v) => set("invoiceDeclaration", v)} />
             <Field label="Authorised signatory name" value={settings.authorisedSignatory ?? ""} onChange={(v) => set("authorisedSignatory", v)} />
             <Field label="Signature image URL (PNG or JPEG)" value={settings.signatureUrl ?? ""} onChange={(v) => set("signatureUrl", v)} />
+          </div>
+        </Card>
+
+        <Card title="Receipt PDF details">
+          <div className="grid grid-cols-1 gap-4">
+            <TextAreaField label="Terms & conditions" value={settings.receiptTerms ?? ""} onChange={(v) => set("receiptTerms", v)} />
+            <TextAreaField label="Digital document declaration" value={settings.receiptDeclaration ?? ""} onChange={(v) => set("receiptDeclaration", v)} />
           </div>
         </Card>
 

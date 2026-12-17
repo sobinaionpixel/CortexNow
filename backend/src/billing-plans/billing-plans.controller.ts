@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import type { AuthUser } from '../auth/credentials.service.js';
 import { BillingPlansService } from './billing-plans.service.js';
@@ -34,6 +34,12 @@ export class BillingPlansController {
   ) {
     return this.plans.update(id, body, user.id);
   }
+
+  @Delete(':id')
+  @HttpCode(204)
+  delete(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.plans.delete(id, user.id);
+  }
 }
 
 @Controller('billing-rates')
@@ -57,5 +63,11 @@ export class BillingRatesController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.rates.update(id, body, user.id);
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  delete(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.rates.delete(id, user.id);
   }
 }
