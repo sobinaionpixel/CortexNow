@@ -26,6 +26,7 @@ interface CreateSubscriptionInput {
   agreementStart: string;
   agreementEnd: string;
   billingCycle?: BillingCycle;
+  customIntervalMonths?: number | null;
   agreedStudentCount: number;
   ratePerStudent?: number;
   notes?: string;
@@ -54,7 +55,7 @@ export class SubscriptionsService {
       input.agreedStudentCount <= 0 ||
       input.agreedStudentCount > MAX_STUDENTS
     ) {
-      throw new BadRequestException('Agreed student count must be a whole number greater than zero.');
+      throw new BadRequestException('Agreed user count must be a whole number greater than zero.');
     }
     const agreementStart = calendarDate(input.agreementStart, 'Agreement start');
     const agreementEnd = calendarDate(input.agreementEnd, 'Agreement end');
@@ -67,6 +68,12 @@ export class SubscriptionsService {
 
     const plan = await this.prisma.billingPlan.findUnique({ where: { id: input.planId } });
     if (!plan) throw new NotFoundException('Billing plan not found.');
+    if (!plan.isActive) {
+      throw new BadRequestException('This billing plan is inactive and cannot be used for new subscriptions.');
+    }
+    if ((plan as any).catalogGroup !== 'RECURRING_OFFERING') {
+      throw new BadRequestException('Only Recurring Offering plans can be used for school subscriptions.');
+    }
 
     const existingActive = await this.prisma.subscription.findFirst({
       where: { tenantId: input.tenantId, status: 'ACTIVE' },
@@ -76,7 +83,7 @@ export class SubscriptionsService {
     }
 
     const ratePerStudent = input.ratePerStudent
-      ? positiveMoney(input.ratePerStudent, 'Rate per student')
+      ? positiveMoney(input.ratePerStudent, 'Rate per user')
       : await this.prefillRate(plan, tenant, agreementStart);
 
     const subscription = await this.prisma.subscription
@@ -90,6 +97,7 @@ export class SubscriptionsService {
         agreementStart,
         agreementEnd,
         billingCycle: input.billingCycle ?? plan.billingCycle,
+        customIntervalMonths: input.customIntervalMonths ?? plan.customIntervalMonths,
         agreedStudentCount: input.agreedStudentCount,
         currentStudentCount: input.agreedStudentCount,
         ratePerStudent,
@@ -207,7 +215,7 @@ export class SubscriptionsService {
 
   async recordCountChange(subscriptionId: string, input: CountChangeInput, changedById: string) {
     if (!Number.isInteger(input.newCount) || input.newCount < 0 || input.newCount > MAX_STUDENTS) {
-      throw new BadRequestException('Revised student count must be a non-negative whole number.');
+      throw new BadRequestException('Revised user count must be a non-negative whole number.');
     }
     const reason = optionalText(input.reason, 'Reason', 500);
     if (!reason) {

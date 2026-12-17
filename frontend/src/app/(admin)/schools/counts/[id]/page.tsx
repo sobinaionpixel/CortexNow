@@ -152,7 +152,7 @@ export default function SubscriptionCountPage() {
       </header>
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title="Revise student count">
+        <Card title="Revise user count">
           <form onSubmit={handleSubmit} className="space-y-4">
             {formError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
 
@@ -168,7 +168,7 @@ export default function SubscriptionCountPage() {
             </div>
 
             <label className="block text-sm">
-              <span className="text-zinc-600">Revised student count</span>
+              <span className="text-zinc-600">Revised user count</span>
               <input
                 type="number"
                 min={0}
@@ -248,7 +248,7 @@ export default function SubscriptionCountPage() {
 
         <Card title="Plan rate">
           <dl className="grid grid-cols-2 gap-y-2 text-sm">
-            <dt className="text-zinc-500">Rate per student</dt>
+            <dt className="text-zinc-500">Rate per user</dt>
             <dd className="text-right text-zinc-700">{formatCurrency(sub.ratePerStudent)}</dd>
             <dt className="text-zinc-500">Current monthly amount</dt>
             <dd className="text-right font-medium text-zinc-900">{formatCurrency(sub.currentAmount)}</dd>

@@ -33,6 +33,29 @@ export function PublicShell({
               </p>
               <ul className="space-y-0.5">
                 {section.items.map((item) => {
+                  if ("children" in item) {
+                    return item.children.map((child) => {
+                      const active = child.href === activeHref;
+                      const Icon = child.icon;
+                      return (
+                        <li key={child.href}>
+                          <Link
+                            href={child.href}
+                            className={`flex items-center gap-2.5 rounded-md px-2.5 py-2 text-sm font-medium transition-colors ${
+                              active
+                                ? "bg-indigo-50 text-indigo-700"
+                                : "text-zinc-600 hover:bg-zinc-100 hover:text-zinc-900"
+                            }`}
+                          >
+                            <Icon
+                              className={`h-4 w-4 shrink-0 ${active ? "text-indigo-600" : "text-zinc-400"}`}
+                            />
+                            <span className="truncate">{child.label}</span>
+                          </Link>
+                        </li>
+                      );
+                    });
+                  }
                   const active = item.href === activeHref;
                   const Icon = item.icon;
                   return (

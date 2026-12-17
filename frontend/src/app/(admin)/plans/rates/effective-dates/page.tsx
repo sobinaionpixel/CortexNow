@@ -16,7 +16,6 @@ interface RateRow {
   ratePerStudent: number;
   effectiveFrom: string;
   effectiveTo: string | null;
-  status: "UPCOMING" | "CURRENT" | "EXPIRED";
 }
 
 function formatCurrency(amount: number) {
@@ -38,7 +37,7 @@ export default function EffectiveDatesPage() {
   const filter = useDataTableFilter();
 
   useEffect(() => {
-    apiFetch<RateRow[]>("/billing-rates")
+    apiFetch<RateRow[]>("/billing-rates?upcoming=true")
       .then(setRates)
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) {
@@ -54,7 +53,7 @@ export default function EffectiveDatesPage() {
       <header className="flex items-center justify-between">
         <div>
           <h1 className="text-2xl font-semibold text-zinc-900">Effective Dates</h1>
-          <p className="mt-1 text-sm text-zinc-500">All billing rates and when they take effect.</p>
+          <p className="mt-1 text-sm text-zinc-500">Rate changes scheduled to take effect in the future.</p>
         </div>
         <Link
           href="/plans/rates"
@@ -81,7 +80,7 @@ export default function EffectiveDatesPage() {
       )}
 
       <div className="mt-6">
-        <Card title={rates ? `${rates.length} rate${rates.length === 1 ? "" : "s"}` : "Rates"}>
+        <Card title={rates ? `${rates.length} upcoming changes` : "Upcoming changes"}>
           {rates === null ? (
             <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
           ) : (
@@ -100,28 +99,8 @@ export default function EffectiveDatesPage() {
                   ),
                 },
                 { label: "Scope", render: (r) => (r.scope === "PLAN_WIDE" ? "All schools" : r.scopeName ?? "—") },
-                { label: "Rate / student", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
-                { label: "Effective from", render: (r) => formatDate(r.effectiveFrom) },
-                {
-                  label: "Effective to",
-                  render: (r) => (r.effectiveTo ? formatDate(r.effectiveTo) : "—"),
-                },
-                {
-                  label: "Status",
-                  render: (r) => {
-                    const colors =
-                      r.status === "UPCOMING"
-                        ? "bg-blue-50 text-blue-700"
-                        : r.status === "CURRENT"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : "bg-zinc-100 text-zinc-500";
-                    return (
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${colors}`}>
-                        {r.status.charAt(0) + r.status.slice(1).toLowerCase()}
-                      </span>
-                    );
-                  },
-                },
+                { label: "New rate / user", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
+                { label: "Takes effect", render: (r) => formatDate(r.effectiveFrom) },
               ]}
             />
           )}
