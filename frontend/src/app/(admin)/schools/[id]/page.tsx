@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
+import { DataTable, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 import { SchoolForm, type SchoolFormData, type CategoryOption } from "@/components/schools/SchoolForm";
 
 interface PlanOption {
@@ -366,7 +366,6 @@ export default function SchoolDetailPage() {
       </section>
 
       <section className="mt-6">
-        <DataTableToolbar filter={subsFilter} dateFilter={false} />
         <Card
           title={`Subscription history (${school.subscriptions.length})`}
           action={
@@ -485,7 +484,6 @@ export default function SchoolDetailPage() {
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div>
-          <DataTableToolbar filter={invoicesFilter} dateFilter={false} />
           <Card title={`Invoice history (${school.invoices.length})`}>
             <DataTable
               filter={invoicesFilter}
@@ -505,7 +503,6 @@ export default function SchoolDetailPage() {
         </div>
 
         <div>
-          <DataTableToolbar filter={paymentsFilter} dateFilter={false} />
           <Card title={`Payment history (${school.payments.length})`}>
             <DataTable
               filter={paymentsFilter}
