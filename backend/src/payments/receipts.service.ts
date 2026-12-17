@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 @Injectable()
@@ -14,6 +14,7 @@ export class ReceiptsService {
     return receipts.map((r) => ({
       id: r.id,
       receiptNumber: r.receiptNumber,
+      originalReceiptNumber: r.originalReceiptNumber ?? null,
       schoolName: r.tenant?.name ?? '—',
       amountReceived: r.amountReceived,
       receiptDate: r.receiptDate,
@@ -32,6 +33,7 @@ export class ReceiptsService {
     return {
       id: r.id,
       receiptNumber: r.receiptNumber,
+      originalReceiptNumber: r.originalReceiptNumber ?? null,
       schoolName: r.tenant?.name ?? '—',
       amountReceived: r.amountReceived,
       receiptDate: r.receiptDate,
@@ -44,5 +46,28 @@ export class ReceiptsService {
         balanceAfter: i.balanceAfter,
       })),
     };
+  }
+
+  async updateNumber(id: string, receiptNumber: string) {
+    const num = receiptNumber?.trim();
+    if (!num) throw new BadRequestException('Receipt number is required.');
+
+    const receipt = await this.prisma.receipt.findUnique({ where: { id } });
+    if (!receipt) throw new NotFoundException('Receipt not found.');
+
+    if (num !== receipt.receiptNumber) {
+      const taken = await this.prisma.receipt.findFirst({ where: { receiptNumber: num, id: { not: id } } });
+      if (taken) throw new BadRequestException(`Receipt number "${num}" is already in use.`);
+    }
+
+    await this.prisma.receipt.update({
+      where: { id },
+      data: {
+        receiptNumber: num,
+        originalReceiptNumber: receipt.originalReceiptNumber ?? receipt.receiptNumber,
+      },
+    });
+
+    return this.getById(id);
   }
 }

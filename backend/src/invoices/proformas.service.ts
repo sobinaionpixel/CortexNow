@@ -95,6 +95,7 @@ export class ProformasService {
       taxableAmount: p.taxableAmount,
       taxAmount: p.taxAmount,
       estimatedTotal: p.estimatedTotal,
+      previousVersionData: p.previousVersionData ?? null,
       invoiceId: p.invoice?.id ?? null,
       invoiceNumber: p.invoice?.invoiceNumber ?? null,
       items: p.items.map((item) => ({
@@ -366,6 +367,228 @@ export class ProformasService {
     return this.getById(id);
   }
 
+  async updateNumber(id: string, proformaNumber: string, adminId: string) {
+    const num = proformaNumber?.trim();
+    if (!num) throw new BadRequestException('Proforma number is required.');
+
+    const proforma = await this.prisma.proformaInvoice.findUnique({ where: { id } });
+    if (!proforma) throw new NotFoundException('Proforma not found.');
+    if (proforma.status === 'CANCELLED') throw new BadRequestException('Cannot edit a cancelled proforma.');
+
+    if (num !== proforma.proformaNumber) {
+      const taken = await this.prisma.proformaInvoice.findFirst({
+        where: { proformaNumber: num, id: { not: id } },
+      });
+      if (taken) throw new BadRequestException(`Proforma number "${num}" is already in use.`);
+    }
+
+    await this.prisma.proformaInvoice.update({ where: { id }, data: { proformaNumber: num } });
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'PROFORMA_UPDATED',
+      entityType: 'ProformaInvoice',
+      entityId: id,
+      tenantId: proforma.tenantId,
+      before: { proformaNumber: proforma.proformaNumber },
+      after: { proformaNumber: num },
+    });
+
+    return this.getById(id);
+  }
+
+  async editProforma(
+    id: string,
+    input: {
+      proformaNumber?: string;
+      reason?: string;
+      items?: { id: string; description?: string; quantity?: number; unitPrice?: number }[];
+    },
+    adminId: string,
+  ) {
+    const proforma = await this.prisma.proformaInvoice.findUnique({
+      where: { id },
+      include: { items: true },
+    });
+    if (!proforma) throw new NotFoundException('Proforma not found.');
+    if (proforma.status === 'CANCELLED') throw new BadRequestException('Cannot edit a cancelled proforma.');
+
+    // Validate + update proforma number
+    if (input.proformaNumber !== undefined) {
+      const num = input.proformaNumber.trim();
+      if (!num) throw new BadRequestException('Proforma number is required.');
+      if (num !== proforma.proformaNumber) {
+        const taken = await this.prisma.proformaInvoice.findFirst({ where: { proformaNumber: num, id: { not: id } } });
+        if (taken) throw new BadRequestException(`Proforma number "${num}" is already in use.`);
+        await this.prisma.proformaInvoice.update({ where: { id }, data: { proformaNumber: num } });
+      }
+    }
+
+    // Update items
+    if (input.items?.length) {
+      // Snapshot current state before every edit — builds a full revision history
+      const currentItems = await this.prisma.proformaItem.findMany({ where: { proformaId: id }, orderBy: { sortOrder: 'asc' } });
+      const editor = await this.prisma.adminUser.findUnique({ where: { id: adminId }, select: { name: true } });
+      const snapshot = {
+        proformaNumber: proforma.proformaNumber,
+        reason: input.reason?.trim() || undefined,
+        editedAt: new Date().toISOString(),
+        editedBy: editor?.name ?? 'Admin',
+        grossAmount: Number(proforma.grossAmount),
+        discountAmount: Number(proforma.discountAmount),
+        taxableAmount: Number(proforma.taxableAmount),
+        taxAmount: Number(proforma.taxAmount),
+        estimatedTotal: Number(proforma.estimatedTotal),
+        items: currentItems.map((i) => ({
+          itemType: i.itemType,
+          description: i.description,
+          quantity: Number(i.quantity),
+          unitPrice: Number(i.unitPrice),
+          amount: Number(i.amount),
+        })),
+      };
+      const existingHistory = Array.isArray(proforma.previousVersionData) ? proforma.previousVersionData as object[] : [];
+      await this.prisma.proformaInvoice.update({
+        where: { id },
+        data: { previousVersionData: [snapshot, ...existingHistory] }, // most recent first
+      });
+
+      // Load the proformaSchool to find the linked subscription
+      const proformaSchool = await this.prisma.proformaSchool.findFirst({ where: { proformaId: id } });
+      let itemsActuallyChanged = false;
+
+      for (const change of input.items) {
+        const existing = proforma.items.find((i) => i.id === change.id);
+        if (!existing || existing.itemType === 'TAX') continue;
+
+        const qty = change.quantity ?? Number(existing.quantity);
+        const unitPrice = change.unitPrice ?? Number(existing.unitPrice);
+        if (qty <= 0) throw new BadRequestException('Quantity must be greater than zero.');
+        if (!Number.isFinite(unitPrice)) throw new BadRequestException('Unit price is invalid.');
+
+        const description = change.description?.trim() ?? existing.description;
+        const amount = round2(qty * unitPrice);
+
+        const qtyChanged = qty !== Number(existing.quantity);
+        const rateChanged = unitPrice !== Number(existing.unitPrice);
+        const descChanged = description !== existing.description;
+        if (qtyChanged || rateChanged || descChanged) itemsActuallyChanged = true;
+
+        await this.prisma.proformaItem.update({
+          where: { id: change.id },
+          data: { description, quantity: qty, unitPrice, amount },
+        });
+
+        // Sync subscription student count and rate when SUBSCRIPTION line is changed
+        if (existing.itemType === 'SUBSCRIPTION' && proformaSchool) {
+
+          if (qtyChanged || rateChanged) {
+            const newGross = round2(qty * unitPrice);
+            await this.prisma.proformaSchool.update({
+              where: { id: proformaSchool.id },
+              data: {
+                studentCount: qty,
+                ratePerStudent: unitPrice,
+                grossAmount: newGross,
+              },
+            });
+
+            // Update the subscription so Customer page + Student Count Management reflect the change
+            await this.prisma.subscription.update({
+              where: { id: proformaSchool.subscriptionId },
+              data: {
+                ...(qtyChanged ? { currentStudentCount: qty } : {}),
+                ...(rateChanged ? { ratePerStudent: unitPrice } : {}),
+              },
+            });
+          }
+        }
+      }
+
+      // Recalculate totals
+      const updatedItems = await this.prisma.proformaItem.findMany({ where: { proformaId: id } });
+      const grossAmount = round2(
+        updatedItems
+          .filter((i) => i.itemType !== 'DISCOUNT' && i.itemType !== 'TAX')
+          .reduce((s, i) => s + Number(i.amount), 0),
+      );
+      const discountAmount = Number(proforma.discountAmount);
+      const taxableAmount = round2(Math.max(0, grossAmount - discountAmount));
+      const origTaxable = Number(proforma.taxableAmount);
+      const gstRate = origTaxable > 0 ? round2((Number(proforma.taxAmount) / origTaxable) * 100) : 0;
+      const taxAmount = round2((taxableAmount * gstRate) / 100);
+      const estimatedTotal = round2(taxableAmount + taxAmount);
+
+      // Update TAX line item if present
+      const taxItem = updatedItems.find((i) => i.itemType === 'TAX');
+      if (taxItem) {
+        await this.prisma.proformaItem.update({
+          where: { id: taxItem.id },
+          data: { unitPrice: taxAmount, amount: taxAmount },
+        });
+      }
+
+      // Auto-append revision letter to proforma number when items changed
+      let finalNumber = proforma.proformaNumber;
+      if (itemsActuallyChanged) {
+        const current = proforma.proformaNumber;
+        const lastChar = current[current.length - 1];
+        if (lastChar >= 'A' && lastChar <= 'Z') {
+          finalNumber = current.slice(0, -1) + String.fromCharCode(lastChar.charCodeAt(0) + 1);
+        } else {
+          finalNumber = current + 'A';
+        }
+        // Ensure uniqueness — skip if somehow already taken
+        const taken = await this.prisma.proformaInvoice.findFirst({
+          where: { proformaNumber: finalNumber, id: { not: id } },
+        });
+        if (taken) finalNumber = proforma.proformaNumber; // keep original if clash
+      }
+
+      await this.prisma.proformaInvoice.update({
+        where: { id },
+        data: { grossAmount, taxableAmount, taxAmount, estimatedTotal, proformaNumber: finalNumber },
+      });
+    }
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'PROFORMA_UPDATED',
+      entityType: 'ProformaInvoice',
+      entityId: id,
+      tenantId: proforma.tenantId,
+      after: { edited: true },
+    });
+
+    return this.getById(id);
+  }
+
+  async updateItem(proformaId: string, itemId: string, description: string, adminId: string) {
+    const desc = description?.trim();
+    if (!desc) throw new BadRequestException('Description is required.');
+
+    const proforma = await this.prisma.proformaInvoice.findUnique({ where: { id: proformaId } });
+    if (!proforma) throw new NotFoundException('Proforma not found.');
+    if (proforma.status === 'CANCELLED') throw new BadRequestException('Cannot edit a cancelled proforma.');
+
+    const item = await this.prisma.proformaItem.findFirst({ where: { id: itemId, proformaId } });
+    if (!item) throw new NotFoundException('Item not found.');
+
+    await this.prisma.proformaItem.update({ where: { id: itemId }, data: { description: desc } });
+
+    await this.auditLog.record({
+      actorId: adminId,
+      action: 'PROFORMA_UPDATED',
+      entityType: 'ProformaInvoice',
+      entityId: proformaId,
+      tenantId: proforma.tenantId,
+      before: { itemDescription: item.description },
+      after: { itemDescription: desc },
+    });
+
+    return this.getById(proformaId);
+  }
+
   async sendEmail(id: string, adminId: string) {
     const proforma = await this.prisma.proformaInvoice.findUnique({
       where: { id },
@@ -634,12 +857,14 @@ export class ProformasService {
       proforma.tenant.contacts.find((c) => c.receivesInvoices) ?? proforma.tenant.contacts[0] ?? null;
     if (invoiceContact?.email) {
       const issuedInvoice = await this.prisma.invoice.findUnique({ where: { id: invoiceId } });
+      const appSettings = await this.settings.get();
       const invoiceVars = {
         invoiceNumber: issuedInvoice?.invoiceNumber ?? '—',
         customerName: proforma.tenant.name,
         billingPeriod: proforma.billingPeriod,
         totalDue: String(proforma.estimatedTotal),
         dueDate: issuedInvoice?.dueDate?.toISOString().slice(0, 10) ?? '—',
+        companyName: appSettings.companyName || 'CortexNow',
       };
       const invoiceTemplated = await this.templateDefinitions.render('INVOICE_ISSUED', invoiceVars);
       // The email carries the same PDF as the Download button. If it cannot be built, the email still goes out.

@@ -53,4 +53,26 @@ export class SettingsController {
     if (!file) throw new BadRequestException('No file uploaded.');
     return this.settings.update({ qrCodeUrl: `/uploads/qr-codes/${file.filename}` }, user.id);
   }
+
+  @Post('logo')
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: diskStorage({
+        destination: 'uploads/logos',
+        filename: (_req, file, cb) => cb(null, `${randomUUID()}${extname(file.originalname)}`),
+      }),
+      limits: { fileSize: 2 * 1024 * 1024 },
+      fileFilter: (_req, file, cb) => {
+        if (!ALLOWED_IMAGE_TYPES.has(file.mimetype)) {
+          cb(new BadRequestException('Only PNG, JPEG or WebP images are allowed.'), false);
+          return;
+        }
+        cb(null, true);
+      },
+    }),
+  )
+  async uploadLogo(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: AuthUser) {
+    if (!file) throw new BadRequestException('No file uploaded.');
+    return this.settings.update({ logoUrl: `/uploads/logos/${file.filename}` }, user.id);
+  }
 }

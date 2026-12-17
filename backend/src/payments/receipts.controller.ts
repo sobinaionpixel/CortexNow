@@ -1,5 +1,7 @@
-import { Controller, Get, Param, Res } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Res } from '@nestjs/common';
 import type { Response } from 'express';
+import { CurrentUser } from '@nestjs/authentication';
+import type { AuthUser } from '../auth/credentials.service.js';
 import { ReceiptsService } from './receipts.service.js';
 import { ReceiptPdfService } from './receipt-pdf.service.js';
 
@@ -18,6 +20,11 @@ export class ReceiptsController {
   @Get(':id')
   getById(@Param('id') id: string) {
     return this.receipts.getById(id);
+  }
+
+  @Patch(':id/number')
+  updateNumber(@Param('id') id: string, @Body() body: { receiptNumber: string }, @CurrentUser() _user: AuthUser) {
+    return this.receipts.updateNumber(id, body?.receiptNumber);
   }
 
   @Get(':id/pdf')

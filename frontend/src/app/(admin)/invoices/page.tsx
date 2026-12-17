@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Plus, Mail, Check } from "lucide-react";
+import { Check, Mail, Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -140,11 +140,7 @@ export default function InvoiceManagementPage() {
                         title="Send proforma by email"
                         className="inline-flex h-8 w-8 items-center justify-center rounded-full text-emerald-600 hover:bg-emerald-50 disabled:opacity-50"
                       >
-                        {sentIds.has(r.id) ? (
-                          <Check className="h-4 w-4" />
-                        ) : (
-                          <Mail className="h-4 w-4" />
-                        )}
+                        {sentIds.has(r.id) ? <Check className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
                       </button>
                     ) : (
                       "—"

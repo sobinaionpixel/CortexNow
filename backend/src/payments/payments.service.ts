@@ -1,10 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { PaymentStatus, VerificationDecision } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NumberSequenceService } from '../common/number-sequence.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
 import { MailService } from '../emails/mail.service.js';
 import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
+import { ReceiptPdfService } from './receipt-pdf.service.js';
 import { calendarDate, isUniqueViolation, optionalText, positiveMoney, round2 } from '../common/validation.js';
 
 interface RecordPaymentInput {
@@ -31,12 +32,15 @@ function normaliseRef(ref: string) {
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sequences: NumberSequenceService,
     private readonly auditLog: AuditLogService,
     private readonly mail: MailService,
     private readonly templateDefinitions: EmailTemplateDefinitionsService,
+    private readonly receiptPdf: ReceiptPdfService,
   ) {}
 
   async list(status?: string) {
@@ -335,6 +339,15 @@ export class PaymentsService {
           amountReceived: String(result.receipt.amountReceived),
         };
         const receiptTemplated = await this.templateDefinitions.render('RECEIPT_GENERATED', receiptVars);
+
+        const pdfAttachment = await this.receiptPdf.generate(result.receipt.id).then(
+          ({ filename, buffer }) => [{ filename, content: buffer, contentType: 'application/pdf' }],
+          (err) => {
+            this.logger.warn(`Receipt PDF generation failed, sending email without attachment: ${err instanceof Error ? err.message : err}`);
+            return undefined;
+          },
+        );
+
         await this.mail.send({
           type: 'RECEIPT',
           toEmail: receiptContact.email,
@@ -350,6 +363,7 @@ export class PaymentsService {
           tenantId: payment.tenantId,
           receiptId: result.receipt.id,
           dedupeKey: `RECEIPT-${result.receipt.id}`,
+          attachments: pdfAttachment,
         });
       }
     }

@@ -157,6 +157,15 @@ export class ReceiptPdfService {
     const url = source.trim();
     if (!url) return null;
     try {
+      // Extract /uploads/... from either a bare path or a full URL (handles http://localhost:.../uploads/...)
+      const uploadsMatch = url.match(/\/uploads\/([\s\S]+)/);
+      if (uploadsMatch) {
+        const root = resolve(process.cwd(), 'uploads');
+        const file = resolve(join(root, uploadsMatch[1]));
+        if (!file.startsWith(root + sep)) return null;
+        const data = await readFile(file);
+        return data.length <= MAX_IMAGE_BYTES ? detectImage(data) : null;
+      }
       if (/^https?:\/\//i.test(url)) {
         let hostname: string;
         try { hostname = new URL(url).hostname; } catch { return null; }
@@ -166,13 +175,6 @@ export class ReceiptPdfService {
         const contentLength = Number(response.headers.get('content-length') ?? 0);
         if (contentLength > MAX_IMAGE_BYTES) return null;
         const data = Buffer.from(await response.arrayBuffer());
-        return data.length <= MAX_IMAGE_BYTES ? detectImage(data) : null;
-      }
-      if (url.startsWith('/uploads/')) {
-        const root = resolve(process.cwd(), 'uploads');
-        const file = resolve(join(root, url.slice('/uploads/'.length)));
-        if (!file.startsWith(root + sep)) return null;
-        const data = await readFile(file);
         return data.length <= MAX_IMAGE_BYTES ? detectImage(data) : null;
       }
     } catch (err) {
@@ -277,7 +279,7 @@ export class ReceiptPdfService {
 
         // Header: logo left, company name/address right
         h(View, { style: styles.header },
-          h(View, { style: styles.logoBox }, logo ? h(Image, { src: logo, style: styles.logo }) : null),
+          h(View, { style: { width: num(config.logoWidth) || 56, height: num(config.logoHeight) || 56 } }, logo ? h(Image, { src: logo, style: { width: num(config.logoWidth) || 56, height: num(config.logoHeight) || 56, objectFit: 'contain' } }) : null),
           h(View, { style: styles.sellerBlock },
             h(Text, { style: styles.sellerName }, pdfText(sellerName)),
             h(Text, { style: styles.sellerLine }, pdfText(sellerAddress)),
@@ -405,21 +407,26 @@ export class ReceiptPdfService {
           ),
         ),
 
-        // Terms & Conditions + Authorised Signatory
-        h(View, { style: styles.band },
-          h(View, { style: styles.bandLeft },
-            h(Text, { style: styles.bold }, 'Terms & Conditions:'),
-            h(Text, { style: [styles.line, { fontSize: 8 }] }, pdfText(clean(config.invoiceTerms))),
-          ),
-          h(View, { style: styles.signBox, wrap: false },
+        // Signatory (full row top) + Terms & Conditions (full row bottom)
+        h(View, { style: [styles.band, { flexDirection: 'column' }] },
+          h(View, { style: { borderBottomWidth: 1, borderBottomColor: BORDER, borderBottomStyle: 'solid', padding: 6, minHeight: 70 }, wrap: false },
             h(Text, null, `For, `, h(Text, { style: styles.bold }, pdfText(sellerName))),
-            signature ? h(Image, { src: signature, style: styles.signImage }) : h(View, { style: { height: 34 } }),
             h(View, { style: { alignItems: 'flex-end' } },
+              signature ? h(Image, { src: signature, style: styles.signImage }) : h(View, { style: { height: 34 } }),
               clean(config.authorisedSignatory) ? h(Text, { style: styles.bold }, pdfText(clean(config.authorisedSignatory))) : null,
               h(Text, null, '(Authorised Signatory)'),
             ),
           ),
+          h(View, { style: { padding: 6 } },
+            h(Text, { style: styles.bold }, 'Terms & Conditions:'),
+            h(Text, { style: [styles.line, { fontSize: 8 }] }, pdfText(clean(config.receiptTerms || config.invoiceTerms))),
+          ),
         ),
+        clean(config.receiptDeclaration)
+          ? h(View, { style: { paddingVertical: 6, paddingHorizontal: 2 } },
+              h(Text, { style: { fontSize: 7.5, color: '#52525b', lineHeight: 1.4 } }, pdfText(clean(config.receiptDeclaration))),
+            )
+          : null,
 
         // Footer
         h(View, { fixed: true, style: styles.footer },

@@ -311,7 +311,7 @@ export default function SchoolDetailPage() {
       </header>
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title="School details">
+        <Card title="Customer details">
           <dl className="grid grid-cols-2 gap-y-2 text-sm">
             <dt className="text-zinc-500">Legal name</dt>
             <dd className="text-zinc-700">{school.legalName ?? "—"}</dd>
@@ -465,7 +465,7 @@ export default function SchoolDetailPage() {
           <DataTable
             rows={school.subscriptions}
             rowKey={(row) => row.id}
-            empty="No subscriptions yet. Add one so this school can be billed."
+            empty="No subscriptions yet. Add one so this customer can be billed."
             columns={[
               { label: "Plan", render: (r) => r.planName },
               { label: "Cycle", render: (r) => r.billingCycle },

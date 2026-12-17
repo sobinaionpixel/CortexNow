@@ -42,7 +42,7 @@ interface TemplateMeta {
 
 const TEMPLATE_META: Record<EmailType, TemplateMeta> = {
   PROFORMA: { label: 'Proforma invoice', accent: '#2563eb' },
-  INVOICE: { label: 'Invoice', accent: '#4f46e5' },
+  INVOICE: { label: 'Proforma Invoice', accent: '#4f46e5' },
   RECEIPT: { label: 'Payment receipt', accent: '#059669' },
   CREDIT_NOTE: { label: 'Credit note', accent: '#d97706' },
   REMINDER: { label: 'Payment reminder', accent: '#dc2626' },
@@ -98,17 +98,22 @@ export function renderEmailTemplate(ctx: EmailTemplateContext): RenderedEmail {
   const safeCompany = escapeHtml(companyName);
   const safeLabel = escapeHtml(meta.label);
   const safeSubject = escapeHtml(ctx.subject);
-  const safeBody = bodyToHtml(ctx.body);
+
   const logoUrl = ctx.logoUrl?.trim();
 
-  const headerHtml = logoUrl
-    ? `<td style="padding:0;line-height:0;">
-         <img src="${escapeHtml(logoUrl)}" alt="${safeCompany}" style="width:100%;max-width:600px;height:auto;display:block;" />
-       </td>`
-    : `<td style="background-color:${meta.accent};padding:28px 32px;">
-         <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:rgba(255,255,255,0.85);">${safeCompany}</div>
-         <div style="font-size:22px;font-weight:600;color:#ffffff;margin-top:6px;">${safeLabel}</div>
-       </td>`;
+  const headerHtml = `<td style="background-color:${meta.accent};padding:24px 32px;">
+       <table width="100%" cellpadding="0" cellspacing="0" border="0">
+         <tr>
+           ${logoUrl ? `<td style="width:52px;vertical-align:middle;padding-right:14px;">
+               <img src="${escapeHtml(logoUrl)}" alt="${safeCompany}" style="width:48px;height:48px;object-fit:contain;display:block;border-radius:6px;background:#ffffff22;" />
+             </td>` : ''}
+           <td style="vertical-align:middle;">
+             <div style="font-size:12px;letter-spacing:0.08em;text-transform:uppercase;color:rgba(255,255,255,0.85);">${safeCompany}</div>
+             <div style="font-size:22px;font-weight:600;color:#ffffff;margin-top:4px;">${safeLabel}</div>
+           </td>
+         </tr>
+       </table>
+     </td>`;
 
   const detailsHtml =
     ctx.details && ctx.details.length > 0
@@ -189,6 +194,8 @@ export function renderEmailTemplate(ctx: EmailTemplateContext): RenderedEmail {
     ctx.contactEmail?.trim() ? `Email: ${escapeHtml(ctx.contactEmail.trim())}` : null,
   ].filter((line): line is string => Boolean(line));
 
+  const bodyParts = ctx.body.split(/\n---\n/).map((part) => bodyToHtml(part.trim()));
+
   const html = `<!doctype html>
 <html lang="en">
   <head>
@@ -215,9 +222,10 @@ export function renderEmailTemplate(ctx: EmailTemplateContext): RenderedEmail {
                   </tr>
                 </table>
                 <h1 style="margin:0 0 14px;font-size:18px;font-weight:600;color:#111827;">${safeSubject}</h1>
-                <p style="margin:0 0 20px;color:#444;font-size:15px;line-height:1.7;">${safeBody}</p>
+                <p style="margin:0 0 20px;color:#444;font-size:15px;line-height:1.7;">${bodyParts[0]}</p>
                 ${detailsHtml}
                 ${paymentHtml}
+                ${bodyParts[1] ? `<p style="margin:0 0 20px;color:#444;font-size:15px;line-height:1.7;">${bodyParts[1]}</p>` : ''}
               </td>
             </tr>
             <tr>

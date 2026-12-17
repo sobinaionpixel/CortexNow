@@ -70,7 +70,7 @@ export class MailService {
       companyName: raw.companyName,
       companyAddress: raw.companyAddress,
       contactEmail: raw.smtpFrom,
-      logoUrl: raw.logoUrl,
+      logoUrl: raw.logoUrl?.startsWith('/uploads/') ? `${process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`}${raw.logoUrl}` : raw.logoUrl,
       details: input.details,
       paymentDetails,
     });

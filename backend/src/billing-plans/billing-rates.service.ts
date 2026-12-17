@@ -172,4 +172,27 @@ export class BillingRatesService {
 
     return updated;
   }
+
+  async delete(id: string, adminId?: string) {
+    const existing = await this.prisma.billingRate.findUnique({ where: { id } });
+    if (!existing) throw new NotFoundException('Rate not found.');
+
+    await this.prisma.billingRate.delete({ where: { id } });
+
+    if (adminId) {
+      await this.auditLog.record({
+        actorId: adminId,
+        action: 'PRICING_UPDATED',
+        entityType: 'BillingRate',
+        entityId: id,
+        tenantId: existing.tenantId,
+        before: {
+          ratePerStudent: existing.ratePerStudent,
+          effectiveFrom: existing.effectiveFrom,
+          effectiveTo: existing.effectiveTo,
+        },
+        after: null,
+      });
+    }
+  }
 }

@@ -52,7 +52,7 @@ export default function StudentCountsPage() {
         <div>
           <h1 className="text-2xl font-semibold text-zinc-900">Student Count Management</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            The student count determines the subscription amount. Revise a school&apos;s count to adjust its
+            The student count determines the subscription amount. Revise a customer&apos;s count to adjust its
             billing.
           </p>
         </div>
@@ -77,7 +77,7 @@ export default function StudentCountsPage() {
               empty="No subscriptions yet."
               columns={[
                 {
-                  label: "School",
+                  label: "Customer",
                   render: (r) => (
                     <Link href={`/schools/counts/${r.id}`} className="font-medium text-zinc-900 hover:underline">
                       {r.schoolName}

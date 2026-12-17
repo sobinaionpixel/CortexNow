@@ -25,6 +25,7 @@ interface PayNowData {
     ifsc?: string;
     qrCodeUrl?: string;
   };
+  receipt: { id: string; receiptNumber: string } | null;
 }
 
 function PayShell({ children }: { children: ReactNode }) {
@@ -181,6 +182,24 @@ export default function PayNowPage({ params }: { params: Promise<{ invoiceId: st
               </div>
             </div>
           </div>
+
+          {/* Receipt banner */}
+          {data.receipt && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50 px-5 py-4 flex items-center justify-between gap-4">
+              <div>
+                <p className="text-sm font-semibold text-emerald-800">Payment received</p>
+                <p className="text-xs text-emerald-600 mt-0.5">Receipt {data.receipt.receiptNumber} has been generated for this invoice.</p>
+              </div>
+              <a
+                href={`${API_URL}/public/invoices/${invoiceId}/receipt-pdf`}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="shrink-0 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors"
+              >
+                View Receipt
+              </a>
+            </div>
+          )}
 
           {/* Payment Methods */}
           {(hasUpi || hasBank) && (

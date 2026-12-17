@@ -1,7 +1,9 @@
-import { Controller, Get, NotFoundException, Param } from '@nestjs/common';
+import { Controller, Get, NotFoundException, Param, Res } from '@nestjs/common';
+import type { Response } from 'express';
 import { Public } from '@nestjs/authentication';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { ReceiptPdfService } from '../payments/receipt-pdf.service.js';
 
 /** Unauthenticated endpoint backing the "Pay Now" page linked from invoice/reminder emails. */
 @Controller('public/invoices')
@@ -9,6 +11,7 @@ export class PublicInvoicesController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
+    private readonly receiptPdf: ReceiptPdfService,
   ) {}
 
   @Public()
@@ -16,9 +19,14 @@ export class PublicInvoicesController {
   async getPayNowDetails(@Param('id') id: string) {
     const invoice = await this.prisma.invoice.findUnique({
       where: { id },
-      include: { tenant: true },
+      include: {
+        tenant: true,
+        receiptItems: { include: { receipt: true }, orderBy: { createdAt: 'desc' }, take: 1 },
+      },
     });
     if (!invoice) throw new NotFoundException('Invoice not found.');
+
+    const latestReceipt = invoice.receiptItems[0]?.receipt ?? null;
 
     const raw = await this.settings.getRaw();
     const uploadedQrUrl = raw.qrCodeUrl?.trim() || undefined;
@@ -48,6 +56,29 @@ export class PublicInvoicesController {
         ifsc: raw.bankIfsc?.trim() || undefined,
         qrCodeUrl,
       },
+      receipt: latestReceipt
+        ? { id: latestReceipt.id, receiptNumber: latestReceipt.receiptNumber }
+        : null,
     };
+  }
+
+  @Public()
+  @Get(':invoiceId/receipt-pdf')
+  async downloadReceiptPdf(@Param('invoiceId') invoiceId: string, @Res() res: Response) {
+    const item = await this.prisma.receiptItem.findFirst({
+      where: { invoiceId },
+      include: { receipt: true },
+      orderBy: { createdAt: 'desc' },
+    });
+    if (!item) throw new NotFoundException('No receipt found for this invoice.');
+
+    const pdf = await this.receiptPdf.generate(item.receipt.id);
+    res.set({
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="${pdf.filename}"`,
+      'Content-Length': pdf.buffer.length.toString(),
+      'Cache-Control': 'private, no-store',
+    });
+    res.send(pdf.buffer);
   }
 }

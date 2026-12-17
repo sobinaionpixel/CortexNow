@@ -7,11 +7,12 @@ import { InvoicesController } from './invoices.controller.js';
 import { InvoicesService } from './invoices.service.js';
 import { InvoicePdfService } from './invoice-pdf.service.js';
 import { PublicInvoicesController } from './public-invoices.controller.js';
+import { ReceiptPdfService } from '../payments/receipt-pdf.service.js';
 
 @Module({
   imports: [EmailsModule, SettingsModule],
   controllers: [ProformasController, InvoicesController, PublicInvoicesController],
-  providers: [ProformasService, InvoicesService, InvoicePdfService],
+  providers: [ProformasService, InvoicesService, InvoicePdfService, ReceiptPdfService],
   exports: [InvoicesService],
 })
 export class InvoicesModule {}
