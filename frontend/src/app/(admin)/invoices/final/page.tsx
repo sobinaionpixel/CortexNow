@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { Check, Mail } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -19,6 +20,7 @@ interface InvoiceRow {
   amountPaid: number;
   balanceDue: number;
   dueDate: string | null;
+  emailSent: boolean;
 }
 
 function formatCurrency(amount: number) {
@@ -39,6 +41,21 @@ export default function FinalInvoicesPage() {
   const [invoices, setInvoices] = useState<InvoiceRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const filter = useDataTableFilter();
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+
+  async function handleSendEmail(id: string) {
+    setEmailError(null);
+    setSendingId(id);
+    try {
+      await apiFetch(`/invoices/${id}/send-email`, { method: "POST" });
+      setInvoices((prev: InvoiceRow[] | null) => prev?.map((r) => r.id === id ? { ...r, emailSent: true } : r) ?? prev);
+    } catch (err) {
+      setEmailError(err instanceof ApiError ? err.message : "Could not send the email.");
+    } finally {
+      setSendingId(null);
+    }
+  }
 
   useEffect(() => {
     apiFetch<InvoiceRow[]>("/invoices")
@@ -63,6 +80,7 @@ export default function FinalInvoicesPage() {
       </header>
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
+      {emailError && <p className="mt-6 text-sm text-red-600">{emailError}</p>}
 
       {invoices && (
         <div className="mt-6">
@@ -106,6 +124,24 @@ export default function FinalInvoicesPage() {
                 { label: "Total", render: (r) => formatCurrency(r.totalAmount), align: "right" },
                 { label: "Paid", render: (r) => formatCurrency(r.amountPaid), align: "right" },
                 { label: "Balance", render: (r) => formatCurrency(r.balanceDue), align: "right" },
+                {
+                  label: "Email",
+                  align: "right",
+                  render: (r) =>
+                    r.status !== "CANCELLED" ? (
+                      <button
+                        type="button"
+                        onClick={() => handleSendEmail(r.id)}
+                        disabled={sendingId === r.id}
+                        title="Send invoice by email"
+                        className="inline-flex h-8 w-8 items-center justify-center rounded-full text-emerald-600 hover:bg-emerald-50 disabled:opacity-50"
+                      >
+                        {r.emailSent ? <Check className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
+                      </button>
+                    ) : (
+                      "—"
+                    ),
+                },
               ]}
             />
           )}

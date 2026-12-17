@@ -311,34 +311,6 @@ export class ProformasService {
       });
     }
 
-    const proformaContact = tenant.contacts.find((c) => c.receivesInvoices) ?? tenant.contacts[0] ?? null;
-    if (proformaContact?.email) {
-      const vars = {
-        proformaNumber: proforma.proformaNumber,
-        customerName: tenant.name,
-        billingPeriod: input.billingPeriod,
-        estimatedTotal: String(estimatedTotal),
-      };
-      const templated = await this.templateDefinitions.render('PROFORMA_GENERATED', vars);
-      await this.mail.send({
-        type: 'PROFORMA',
-        toEmail: proformaContact.email,
-        subject: templated?.subject ?? `Proforma invoice ${proforma.proformaNumber} — ${tenant.name}`,
-        body:
-          templated?.body ??
-          `A proforma invoice for ${input.billingPeriod} has been generated for ${tenant.name}. Estimated total: ₹${estimatedTotal}.`,
-        details: [
-          { label: 'Proforma number', value: proforma.proformaNumber },
-          { label: 'Billing period', value: input.billingPeriod },
-          { label: 'Customer', value: tenant.name },
-          { label: 'Estimated total', value: `₹${estimatedTotal}` },
-        ],
-        tenantId: tenant.id,
-        proformaId: proforma.id,
-        dedupeKey: `PROFORMA-${proforma.id}`,
-      });
-    }
-
     return this.getById(proforma.id);
   }
 
@@ -757,7 +729,10 @@ export class ProformasService {
         2,
       );
       const seqValue = await this.sequences.next('INVOICE', yearMonth, tx);
-      const invoiceNumber = `INV${yearMonth}${String(seqValue).padStart(4, '0')}`;
+      const prefix = company.invoicePrefix?.trim() || 'INV';
+      const yr = issueDate.getUTCFullYear();
+      const mo = String(issueDate.getUTCMonth() + 1).padStart(2, '0');
+      const invoiceNumber = `${prefix}-${yr}-${mo}-${String(seqValue).padStart(4, '0')}`;
 
       const invoice = await tx.invoice.create({
         data: {
@@ -852,46 +827,6 @@ export class ProformasService {
       tenantId: proforma.tenantId,
       after: { fromProforma: proforma.proformaNumber, totalAmount: proforma.estimatedTotal },
     });
-
-    const invoiceContact =
-      proforma.tenant.contacts.find((c) => c.receivesInvoices) ?? proforma.tenant.contacts[0] ?? null;
-    if (invoiceContact?.email) {
-      const issuedInvoice = await this.prisma.invoice.findUnique({ where: { id: invoiceId } });
-      const appSettings = await this.settings.get();
-      const invoiceVars = {
-        invoiceNumber: issuedInvoice?.invoiceNumber ?? '—',
-        customerName: proforma.tenant.name,
-        billingPeriod: proforma.billingPeriod,
-        totalDue: String(proforma.estimatedTotal),
-        dueDate: issuedInvoice?.dueDate?.toISOString().slice(0, 10) ?? '—',
-        companyName: appSettings.companyName || 'CortexNow',
-      };
-      const invoiceTemplated = await this.templateDefinitions.render('INVOICE_ISSUED', invoiceVars);
-      // The email carries the same PDF as the Download button. If it cannot be built, the email still goes out.
-      const pdf = await this.invoicePdf.generate(invoiceId).catch(() => null);
-      await this.mail.send({
-        type: 'INVOICE',
-        toEmail: invoiceContact.email,
-        subject: invoiceTemplated?.subject ?? `Invoice ${issuedInvoice?.invoiceNumber} — ${proforma.tenant.name}`,
-        body:
-          invoiceTemplated?.body ??
-          `Invoice ${issuedInvoice?.invoiceNumber} for ${proforma.billingPeriod} has been issued to ${proforma.tenant.name}. Total due: ₹${proforma.estimatedTotal}.`,
-        details: [
-          { label: 'Invoice number', value: issuedInvoice?.invoiceNumber ?? '—' },
-          { label: 'Billing period', value: proforma.billingPeriod },
-          { label: 'Customer', value: proforma.tenant.name },
-          { label: 'Total due', value: `₹${proforma.estimatedTotal}` },
-          ...(issuedInvoice?.dueDate
-            ? [{ label: 'Due date', value: issuedInvoice.dueDate.toISOString().slice(0, 10) }]
-            : []),
-        ],
-        amountDue: Number(issuedInvoice?.totalAmount ?? proforma.estimatedTotal),
-        tenantId: proforma.tenantId,
-        invoiceId,
-        dedupeKey: `INVOICE-${invoiceId}`,
-        attachments: pdf ? [{ filename: pdf.filename, content: pdf.buffer, contentType: 'application/pdf' }] : undefined,
-      });
-    }
 
     return invoiceId;
   }

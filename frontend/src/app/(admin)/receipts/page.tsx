@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Pencil, X } from "lucide-react";
+import { Check, Mail } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
@@ -16,6 +16,7 @@ interface ReceiptRow {
   amountReceived: number;
   receiptDate: string;
   invoiceNumbers: string;
+  emailSent: boolean;
 }
 
 function formatCurrency(amount: number) {
@@ -35,44 +36,33 @@ export default function ReceiptsPage() {
   const [receipts, setReceipts] = useState<ReceiptRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const filter = useDataTableFilter();
+  const [receiptPrefix, setReceiptPrefix] = useState<string>("RCPT");
 
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [editNum, setEditNum] = useState("");
-  const [editError, setEditError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
+  const [sendingId, setSendingId] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
 
-  function startEdit(row: ReceiptRow) {
-    setEditingId(row.id);
-    setEditNum(row.receiptNumber);
-    setEditError(null);
-  }
-
-  async function saveNumber(id: string) {
-    setEditError(null);
-    setSaving(true);
+  async function handleSendEmail(id: string) {
+    setEmailError(null);
+    setSendingId(id);
     try {
-      const updated = await apiFetch<ReceiptRow>(`/receipts/${id}/number`, {
-        method: "PATCH",
-        body: JSON.stringify({ receiptNumber: editNum.trim() }),
-      });
-      setReceipts((prev) =>
-        prev?.map((r) =>
-          r.id === id
-            ? { ...r, receiptNumber: updated.receiptNumber, originalReceiptNumber: updated.originalReceiptNumber }
-            : r
-        ) ?? prev
-      );
-      setEditingId(null);
+      await apiFetch(`/receipts/${id}/send-email`, { method: "POST" });
+      setReceipts((prev: ReceiptRow[] | null) => prev?.map((r) => r.id === id ? { ...r, emailSent: true } : r) ?? prev);
     } catch (err) {
-      setEditError(err instanceof ApiError ? err.message : "Could not update the receipt number.");
+      setEmailError(err instanceof ApiError ? err.message : "Could not send the email.");
     } finally {
-      setSaving(false);
+      setSendingId(null);
     }
   }
 
   useEffect(() => {
-    apiFetch<ReceiptRow[]>("/receipts")
-      .then(setReceipts)
+    Promise.all([
+      apiFetch<ReceiptRow[]>("/receipts"),
+      apiFetch<{ receiptPrefix: string }>("/settings"),
+    ])
+      .then(([r, s]) => {
+        setReceipts(r);
+        if (s?.receiptPrefix) setReceiptPrefix(s.receiptPrefix);
+      })
       .catch((err) => {
         if (err instanceof ApiError && err.status === 401) {
           router.push("/login");
@@ -89,49 +79,14 @@ export default function ReceiptsPage() {
         <p className="mt-1 text-sm text-zinc-500">
           Every receipt generated automatically when a payment is verified.
         </p>
+        <p className="mt-1 text-xs text-zinc-400">
+          Receipt prefix: <span className="font-semibold text-zinc-600">{receiptPrefix}</span>
+          &ensp;·&ensp;New receipts will be numbered <span className="font-semibold text-zinc-600">{receiptPrefix}-YYYY-NNNN</span>
+        </p>
       </header>
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
-
-      {/* Edit receipt number popup */}
-      {editingId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-sm rounded-xl bg-white p-6 shadow-xl">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-zinc-900">Edit receipt number</h2>
-              <button onClick={() => setEditingId(null)} className="text-zinc-400 hover:text-zinc-700">
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            <input
-              value={editNum}
-              onChange={(e) => setEditNum(e.target.value)}
-              className="w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
-              autoFocus
-              onKeyDown={(e) => {
-                if (e.key === "Enter") saveNumber(editingId);
-                if (e.key === "Escape") setEditingId(null);
-              }}
-            />
-            {editError && <p className="mt-2 text-sm text-red-600">{editError}</p>}
-            <div className="mt-4 flex justify-end gap-2">
-              <button
-                onClick={() => setEditingId(null)}
-                className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => saveNumber(editingId)}
-                disabled={saving}
-                className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
-              >
-                {saving ? "Saving…" : "Save"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {emailError && <p className="mt-6 text-sm text-red-600">{emailError}</p>}
 
       {receipts && (
         <div className="mt-6">
@@ -184,15 +139,17 @@ export default function ReceiptsPage() {
                 { label: "Date", render: (r) => formatDate(r.receiptDate) },
                 { label: "Amount", render: (r) => formatCurrency(r.amountReceived), align: "right" },
                 {
-                  label: "Edit",
+                  label: "Email",
                   align: "right",
                   render: (r) => (
                     <button
-                      onClick={() => startEdit(r)}
-                      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
-                      title="Edit receipt number"
+                      type="button"
+                      onClick={() => handleSendEmail(r.id)}
+                      disabled={sendingId === r.id}
+                      title="Send receipt by email"
+                      className="inline-flex h-8 w-8 items-center justify-center rounded-full text-emerald-600 hover:bg-emerald-50 disabled:opacity-50"
                     >
-                      <Pencil className="h-4 w-4" />
+                      {r.emailSent ? <Check className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
                     </button>
                   ),
                 },

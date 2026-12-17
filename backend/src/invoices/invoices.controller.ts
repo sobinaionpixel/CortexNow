@@ -34,6 +34,16 @@ export class InvoicesController {
     response.send(pdf.buffer);
   }
 
+  @Post(':id/send-email')
+  sendEmail(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.invoices.sendEmail(id, user.id);
+  }
+
+  @Post(':id/send-reminder')
+  sendReminder(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.invoices.sendReminder(id, user.id);
+  }
+
   @Post(':id/cancel')
   cancel(@Param('id') id: string, @Body() body: { reason: string }, @CurrentUser() user: AuthUser) {
     return this.invoices.cancel(id, body?.reason, user.id);

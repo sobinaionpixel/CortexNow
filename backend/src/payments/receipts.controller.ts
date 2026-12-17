@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Patch, Res } from '@nestjs/common';
+import { Body, Controller, Get, Param, Patch, Post, Res } from '@nestjs/common';
 import type { Response } from 'express';
 import { CurrentUser } from '@nestjs/authentication';
 import type { AuthUser } from '../auth/credentials.service.js';
@@ -22,9 +22,23 @@ export class ReceiptsController {
     return this.receipts.getById(id);
   }
 
+  @Post(':id/send-email')
+  sendEmail(@Param('id') id: string, @CurrentUser() user: AuthUser) {
+    return this.receipts.sendEmail(id, user.id);
+  }
+
   @Patch(':id/number')
   updateNumber(@Param('id') id: string, @Body() body: { receiptNumber: string }, @CurrentUser() _user: AuthUser) {
     return this.receipts.updateNumber(id, body?.receiptNumber);
+  }
+
+  @Patch(':id/payment-details')
+  updatePaymentDetails(
+    @Param('id') id: string,
+    @Body() body: { transactionRef?: string; paymentDate?: string; amountReceived?: number },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.receipts.updatePaymentDetails(id, body, user.id);
   }
 
   @Get(':id/pdf')
