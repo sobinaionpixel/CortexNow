@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface RateRow {
   id: string;
@@ -35,6 +35,7 @@ export default function EffectiveDatesPage() {
   const router = useRouter();
   const [rates, setRates] = useState<RateRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const filter = useDataTableFilter();
 
   useEffect(() => {
     apiFetch<RateRow[]>("/billing-rates")
@@ -65,6 +66,20 @@ export default function EffectiveDatesPage() {
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
+      {rates && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={rates}
+            filter={filter}
+            columns={[
+              { label: "Plan", render: (r) => r.planName },
+              { label: "Scope", render: (r) => r.scope === "PLAN_WIDE" ? "All schools" : r.scopeName ?? "—" },
+              { label: "Takes effect", render: (r) => formatDate(r.effectiveFrom) },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={rates ? `${rates.length} rate${rates.length === 1 ? "" : "s"}` : "Rates"}>
           {rates === null ? (
@@ -73,7 +88,8 @@ export default function EffectiveDatesPage() {
             <DataTable
               rows={rates}
               rowKey={(row) => row.id}
-              empty="No billing rates found. Add a rate from the Pricing & Rate Management page."
+              empty="No rate changes are scheduled. New rates with a future effective date will appear here."
+              filter={filter}
               columns={[
                 {
                   label: "Plan",
@@ -110,6 +126,7 @@ export default function EffectiveDatesPage() {
             />
           )}
         </Card>
+        {rates && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

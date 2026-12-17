@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Plus, Pencil, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface PlanRow {
   id: string;
@@ -33,6 +33,7 @@ export default function BillingPlansPage() {
   const [plans, setPlans] = useState<PlanRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
+  const filter = useDataTableFilter();
 
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -307,6 +308,21 @@ export default function BillingPlansPage() {
         </div>
       )}
 
+      {plans && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={plans}
+            filter={filter}
+            dateFilter={false}
+            columns={[
+              { label: "Plan", render: (r) => r.name },
+              { label: "Code", render: (r) => r.code },
+              { label: "Cycle", render: (r) => r.billingCycle },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={plans ? `${plans.length} plans` : "Plans"}>
           {plans === null ? (
@@ -316,6 +332,7 @@ export default function BillingPlansPage() {
               rows={plans}
               rowKey={(row) => row.id}
               empty="No billing plans yet. Add the first one to get started."
+              filter={filter}
               columns={[
                 {
                   label: "Plan",
@@ -368,6 +385,7 @@ export default function BillingPlansPage() {
             />
           )}
         </Card>
+        {plans && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

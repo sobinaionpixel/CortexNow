@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface RateRow {
   id: string;
@@ -59,6 +59,7 @@ export default function PlanDetailPage() {
   const router = useRouter();
   const [plan, setPlan] = useState<PlanDetail | null>(null);
   const [schools, setSchools] = useState<SchoolOption[]>([]);
+  const filter = useDataTableFilter();
   const [error, setError] = useState<string | null>(null);
 
   const [scope, setScope] = useState<"PLAN_WIDE" | "SCHOOL">("PLAN_WIDE");
@@ -244,12 +245,26 @@ export default function PlanDetailPage() {
         </Card>
       </section>
 
+      <div className="mt-6">
+        <DataTableToolbar
+          rows={plan.rates}
+          filter={filter}
+          columns={[
+            { label: "Scope", render: (r) => r.scope === "PLAN_WIDE" ? "All schools" : r.scopeName ?? "—" },
+            { label: "Effective from", render: (r) => formatDate(r.effectiveFrom) },
+            { label: "Effective to", render: (r) => formatDate(r.effectiveTo) },
+            { label: "Status", render: (r) => r.status },
+          ]}
+        />
+      </div>
+
       <section className="mt-6">
         <Card title={`Rate history (${plan.rates.length})`}>
           <DataTable
             rows={plan.rates}
             rowKey={(row) => row.id}
             empty="No rates recorded for this plan yet."
+            filter={filter}
             columns={[
               { label: "Scope", render: (r) => (r.scope === "PLAN_WIDE" ? "All schools" : r.scopeName ?? "—") },
               { label: "Rate / student", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
@@ -266,6 +281,7 @@ export default function PlanDetailPage() {
             ]}
           />
         </Card>
+        <DataTablePagination filter={filter} />
       </section>
     </div>
   );

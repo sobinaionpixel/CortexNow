@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface SchoolListItem {
   id: string;
@@ -56,6 +56,7 @@ export default function SchoolsPage() {
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [categoryFilter, setCategoryFilter] = useState("");
+  const filter = useDataTableFilter();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -104,7 +105,7 @@ export default function SchoolsPage() {
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
-      <div className="mt-6 flex items-center gap-3">
+      <div className="mt-6 flex flex-wrap items-start gap-3">
         <select
           value={categoryFilter}
           onChange={(e) => setCategoryFilter(e.target.value)}
@@ -117,6 +118,19 @@ export default function SchoolsPage() {
             </option>
           ))}
         </select>
+        {filtered && (
+          <DataTableToolbar
+            rows={filtered}
+            filter={filter}
+            dateFilter={false}
+            columns={[
+              { label: "Customer", render: (r) => r.name },
+              { label: "Code", render: (r) => r.code },
+              { label: "Category", render: (r) => r.customerCategory?.name ?? "—" },
+              { label: "Status", render: (r) => r.status },
+            ]}
+          />
+        )}
       </div>
 
       <div className="mt-6">
@@ -128,6 +142,7 @@ export default function SchoolsPage() {
               rows={filtered}
               rowKey={(row) => row.id}
               empty="No customers yet. Add the first one to get started."
+              filter={filter}
               columns={[
                 {
                   label: "Customer",
@@ -161,6 +176,7 @@ export default function SchoolsPage() {
             />
           )}
         </Card>
+        {filtered && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

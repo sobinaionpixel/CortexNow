@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface RateRow {
   id: string;
@@ -54,6 +54,7 @@ export default function RateManagementPage() {
   const [rates, setRates] = useState<RateRow[] | null>(null);
   const [plans, setPlans] = useState<PlanOption[]>([]);
   const [schools, setSchools] = useState<SchoolOption[]>([]);
+  const filter = useDataTableFilter();
   const [error, setError] = useState<string | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -328,6 +329,22 @@ export default function RateManagementPage() {
         </div>
       )}
 
+      {rates && (
+        <div className="mt-6">
+          <DataTableToolbar
+            rows={rates}
+            filter={filter}
+            columns={[
+              { label: "Plan", render: (r) => r.planName },
+              { label: "Scope", render: (r) => r.scope === "PLAN_WIDE" ? "All schools" : r.scopeName ?? "—" },
+              { label: "Effective from", render: (r) => formatDate(r.effectiveFrom) },
+              { label: "Effective to", render: (r) => formatDate(r.effectiveTo) },
+              { label: "Status", render: (r) => r.status },
+            ]}
+          />
+        </div>
+      )}
+
       <div className="mt-6">
         <Card title={rates ? `${rates.length} rates` : "Rates"}>
           {rates === null ? (
@@ -337,6 +354,7 @@ export default function RateManagementPage() {
               rows={rates}
               rowKey={(row) => row.id}
               empty="No rates recorded yet."
+              filter={filter}
               columns={[
                 {
                   label: "Plan",
@@ -385,6 +403,7 @@ export default function RateManagementPage() {
             />
           )}
         </Card>
+        {rates && <DataTablePagination filter={filter} />}
       </div>
     </div>
   );

@@ -5,7 +5,7 @@ import { useParams, useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable } from "@/components/ui/DataTable";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 import { BackButton } from "@/components/ui/BackButton";
 import { SchoolForm, type SchoolFormData, type CategoryOption } from "@/components/schools/SchoolForm";
 
@@ -131,6 +131,9 @@ export default function SchoolDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
   const [school, setSchool] = useState<SchoolDetail | null>(null);
+  const subsFilter = useDataTableFilter();
+  const invoicesFilter = useDataTableFilter();
+  const paymentsFilter = useDataTableFilter();
   const [error, setError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
   const [statusSaving, setStatusSaving] = useState(false);
@@ -364,6 +367,7 @@ export default function SchoolDetailPage() {
       </section>
 
       <section className="mt-6">
+        <DataTableToolbar filter={subsFilter} dateFilter={false} />
         <Card
           title={`Subscription history (${school.subscriptions.length})`}
           action={
@@ -463,6 +467,7 @@ export default function SchoolDetailPage() {
           )}
 
           <DataTable
+            filter={subsFilter}
             rows={school.subscriptions}
             rowKey={(row) => row.id}
             empty="No subscriptions yet. Add one so this customer can be billed."
@@ -476,37 +481,48 @@ export default function SchoolDetailPage() {
             ]}
           />
         </Card>
+        <DataTablePagination filter={subsFilter} />
       </section>
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title={`Invoice history (${school.invoices.length})`}>
-          <DataTable
-            rows={school.invoices}
-            rowKey={(row) => row.id}
-            empty="No invoices yet."
-            columns={[
-              { label: "Period", render: (r) => r.billingPeriod },
-              { label: "Invoice #", render: (r) => r.invoiceNumber ?? "—" },
-              { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
-              { label: "Due", render: (r) => formatDate(r.dueDate) },
-              { label: "Balance", render: (r) => formatCurrency(r.balanceDue), align: "right" },
-            ]}
-          />
-        </Card>
+        <div>
+          <DataTableToolbar filter={invoicesFilter} dateFilter={false} />
+          <Card title={`Invoice history (${school.invoices.length})`}>
+            <DataTable
+              filter={invoicesFilter}
+              rows={school.invoices}
+              rowKey={(row) => row.id}
+              empty="No invoices yet."
+              columns={[
+                { label: "Period", render: (r) => r.billingPeriod },
+                { label: "Invoice #", render: (r) => r.invoiceNumber ?? "—" },
+                { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+                { label: "Due", render: (r) => formatDate(r.dueDate) },
+                { label: "Balance", render: (r) => formatCurrency(r.balanceDue), align: "right" },
+              ]}
+            />
+          </Card>
+          <DataTablePagination filter={invoicesFilter} />
+        </div>
 
-        <Card title={`Payment history (${school.payments.length})`}>
-          <DataTable
-            rows={school.payments}
-            rowKey={(row) => row.id}
-            empty="No payments yet."
-            columns={[
-              { label: "Date", render: (r) => formatDate(r.paymentDate) },
-              { label: "Ref", render: (r) => r.transactionRef },
-              { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
-              { label: "Amount", render: (r) => formatCurrency(r.amountSubmitted), align: "right" },
-            ]}
-          />
-        </Card>
+        <div>
+          <DataTableToolbar filter={paymentsFilter} dateFilter={false} />
+          <Card title={`Payment history (${school.payments.length})`}>
+            <DataTable
+              filter={paymentsFilter}
+              rows={school.payments}
+              rowKey={(row) => row.id}
+              empty="No payments yet."
+              columns={[
+                { label: "Date", render: (r) => formatDate(r.paymentDate) },
+                { label: "Ref", render: (r) => r.transactionRef },
+                { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+                { label: "Amount", render: (r) => formatCurrency(r.amountSubmitted), align: "right" },
+              ]}
+            />
+          </Card>
+          <DataTablePagination filter={paymentsFilter} />
+        </div>
       </section>
     </div>
   );
