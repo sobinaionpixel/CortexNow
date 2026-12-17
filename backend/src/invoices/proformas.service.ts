@@ -17,8 +17,10 @@ import {
 } from '../common/validation.js';
 
 interface GenerateProformaInput {
-  tenantId: string;
+  tenantId?: string;
   planId?: string;
+  engagementId?: string;
+  installmentNumber?: number;
   quantity?: number;
   billingPeriod: string;
   discountType?: DiscountType;
@@ -119,10 +121,16 @@ export class ProformasService {
   }
 
   async generate(input: GenerateProformaInput, adminId: string) {
-    if (!input?.tenantId || typeof input.tenantId !== 'string') throw new BadRequestException('Select a school.');
     if (!isBillingPeriod(input.billingPeriod)) {
       throw new BadRequestException('Billing period must be in YYYY-MM format.');
     }
+
+    // Engagement-based billing path (ONE_TIME, INSTALLMENT, RECURRING)
+    if (input.engagementId) {
+      return this.generateFromEngagement(input, adminId);
+    }
+
+    if (!input?.tenantId || typeof input.tenantId !== 'string') throw new BadRequestException('Select a school.');
 
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: input.tenantId },
@@ -139,7 +147,7 @@ export class ProformasService {
       if (plan.chargeType !== 'ONE_TIME') {
         throw new BadRequestException('Recurring catalog items must be billed through a subscription.');
       }
-      return this.generateOneTime(input, tenant, plan, adminId);
+      return this.generateOneTime(input as GenerateProformaInput & { tenantId: string }, tenant, plan, adminId);
     }
 
     const subscription = await this.prisma.subscription.findFirst({
@@ -365,7 +373,186 @@ export class ProformasService {
     return this.getById(proforma.id);
   }
 
-  private async generateOneTime(input: GenerateProformaInput, tenant: any, plan: any, adminId: string) {
+  private async generateFromEngagement(input: GenerateProformaInput, adminId: string) {
+    const engagement = await this.prisma.productEngagement.findUnique({
+      where: { id: input.engagementId! },
+      include: {
+        tenant: { include: { contacts: true } },
+        billingOption: { include: { plan: true } },
+      },
+    });
+    if (!engagement) throw new NotFoundException('Engagement not found.');
+    if (engagement.status === 'CANCELLED') throw new BadRequestException('This engagement has been cancelled.');
+    if (engagement.status === 'SUSPENDED') throw new BadRequestException('This engagement is currently paused.');
+    if (engagement.status === 'COMPLETED') throw new BadRequestException('This engagement is already completed.');
+
+    const option = engagement.billingOption;
+    const plan = option.plan;
+    const tenant = engagement.tenant;
+    if (!tenant) throw new BadRequestException('This engagement has no customer attached.');
+
+    const { periodStart, periodEnd } = periodBounds(input.billingPeriod);
+
+    if (option.chargeType === 'INSTALLMENT') {
+      return this.generateInstallmentProforma(engagement, option, plan, tenant, input, periodStart, periodEnd, adminId);
+    }
+
+    // ONE_TIME or RECURRING
+    const existing = await this.prisma.proformaInvoice.findFirst({
+      where: {
+        engagementId: engagement.id,
+        billingPeriod: input.billingPeriod,
+        status: { notIn: ['CANCELLED', 'SUPERSEDED'] },
+      },
+    });
+    if (existing) {
+      throw new BadRequestException(`A proforma already exists for this engagement and period (${existing.proformaNumber}).`);
+    }
+
+    const grossAmount = round2(Number(engagement.agreedRate) * engagement.quantity);
+    const gstRate = Number(engagement.agreedGstRate ?? plan.gstRate ?? 0);
+    const taxAmount = round2((grossAmount * gstRate) / 100);
+    const estimatedTotal = round2(grossAmount + taxAmount);
+
+    const proforma = await this.createOnce(() => this.prisma.$transaction(async (tx) => {
+      const seqValue = await this.sequences.next('PROFORMA', input.billingPeriod, tx);
+      const created = await tx.proformaInvoice.create({
+        data: {
+          proformaNumber: `PRO-${input.billingPeriod}-${String(seqValue).padStart(4, '0')}`,
+          billingAccountId: tenant.billingAccountId,
+          tenantId: tenant.id,
+          engagementId: engagement.id,
+          planId: plan.id,
+          billingScope: 'SINGLE_SCHOOL',
+          billingPeriod: input.billingPeriod,
+          periodStart,
+          periodEnd,
+          status: 'GENERATED',
+          grossAmount,
+          discountAmount: 0,
+          taxableAmount: grossAmount,
+          taxAmount,
+          estimatedTotal,
+          createdById: adminId,
+        },
+      });
+      await tx.proformaItem.create({
+        data: {
+          proformaId: created.id,
+          itemType: 'CATALOG_ITEM',
+          description: `${plan.name}${engagement.quantity > 1 ? ` × ${engagement.quantity}` : ''}`,
+          quantity: engagement.quantity,
+          unitPrice: engagement.agreedRate,
+          amount: grossAmount,
+          sortOrder: 0,
+        },
+      });
+      if (taxAmount > 0) {
+        await tx.proformaItem.create({
+          data: {
+            proformaId: created.id, itemType: 'TAX',
+            description: `GST @ ${gstRate}%`, quantity: 1,
+            unitPrice: taxAmount, amount: taxAmount, sortOrder: 1,
+          },
+        });
+      }
+      return created;
+    }));
+
+    await this.auditLog.record({
+      actorId: adminId, action: 'PROFORMA_GENERATED', entityType: 'ProformaInvoice',
+      entityId: proforma.id, tenantId: tenant.id,
+      after: { proformaNumber: proforma.proformaNumber, engagementId: engagement.id, estimatedTotal },
+    });
+
+    return this.getById(proforma.id);
+  }
+
+  private async generateInstallmentProforma(
+    engagement: any, option: any, plan: any, tenant: any,
+    input: GenerateProformaInput, periodStart: Date, periodEnd: Date, adminId: string,
+  ) {
+    const installmentNumber = input.installmentNumber;
+    if (!installmentNumber || !Number.isInteger(installmentNumber) || installmentNumber < 1) {
+      throw new BadRequestException('installmentNumber is required for INSTALLMENT billing.');
+    }
+
+    const schedule = await this.prisma.installmentSchedule.findUnique({
+      where: { engagementId_installmentNumber: { engagementId: engagement.id, installmentNumber } },
+    });
+    if (!schedule) throw new NotFoundException(`Installment #${installmentNumber} not found for this engagement.`);
+    if (schedule.status === 'PAID') throw new BadRequestException(`Installment #${installmentNumber} is already paid.`);
+    if (schedule.status === 'WAIVED') throw new BadRequestException(`Installment #${installmentNumber} has been waived.`);
+
+    // Duplicate check via unique constraint on installmentScheduleId
+    const existing = await this.prisma.proformaInvoice.findFirst({
+      where: { installmentScheduleId: schedule.id, status: { notIn: ['CANCELLED', 'SUPERSEDED'] } },
+    });
+    if (existing) {
+      throw new BadRequestException(`A proforma already exists for installment #${installmentNumber} (${existing.proformaNumber}).`);
+    }
+
+    const grossAmount = round2(Number(schedule.amount));
+    const gstRate = Number(engagement.agreedGstRate ?? plan.gstRate ?? 0);
+    const taxAmount = round2((grossAmount * gstRate) / 100);
+    const estimatedTotal = round2(grossAmount + taxAmount);
+
+    const proforma = await this.createOnce(() => this.prisma.$transaction(async (tx) => {
+      const seqValue = await this.sequences.next('PROFORMA', input.billingPeriod, tx);
+      const created = await tx.proformaInvoice.create({
+        data: {
+          proformaNumber: `PRO-${input.billingPeriod}-${String(seqValue).padStart(4, '0')}`,
+          billingAccountId: tenant.billingAccountId,
+          tenantId: tenant.id,
+          engagementId: engagement.id,
+          installmentScheduleId: schedule.id,
+          planId: plan.id,
+          billingScope: 'SINGLE_SCHOOL',
+          billingPeriod: input.billingPeriod,
+          periodStart,
+          periodEnd,
+          status: 'GENERATED',
+          grossAmount,
+          discountAmount: 0,
+          taxableAmount: grossAmount,
+          taxAmount,
+          estimatedTotal,
+          createdById: adminId,
+        },
+      });
+      await tx.proformaItem.create({
+        data: {
+          proformaId: created.id,
+          itemType: 'CATALOG_ITEM',
+          description: `${plan.name} — Installment ${installmentNumber} of ${option.installmentCount}`,
+          quantity: 1,
+          unitPrice: schedule.amount,
+          amount: grossAmount,
+          sortOrder: 0,
+        },
+      });
+      if (taxAmount > 0) {
+        await tx.proformaItem.create({
+          data: {
+            proformaId: created.id, itemType: 'TAX',
+            description: `GST @ ${gstRate}%`, quantity: 1,
+            unitPrice: taxAmount, amount: taxAmount, sortOrder: 1,
+          },
+        });
+      }
+      return created;
+    }));
+
+    await this.auditLog.record({
+      actorId: adminId, action: 'PROFORMA_GENERATED', entityType: 'ProformaInvoice',
+      entityId: proforma.id, tenantId: tenant.id,
+      after: { proformaNumber: proforma.proformaNumber, engagementId: engagement.id, installmentNumber, estimatedTotal },
+    });
+
+    return this.getById(proforma.id);
+  }
+
+  private async generateOneTime(input: GenerateProformaInput & { tenantId: string }, tenant: any, plan: any, adminId: string) {
     const { periodStart, periodEnd } = periodBounds(input.billingPeriod);
     const existing = await this.prisma.proformaInvoice.findFirst({
       where: { tenantId: tenant.id, planId: plan.id, billingPeriod: input.billingPeriod, status: { notIn: ['CANCELLED', 'SUPERSEDED'] } },

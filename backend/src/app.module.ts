@@ -18,6 +18,7 @@ import { AuditModule } from './audit/audit.module.js';
 import { SettingsModule } from './settings/settings.module.js';
 import { EmailsModule } from './emails/emails.module.js';
 import { ReportsModule } from './reports/reports.module.js';
+import { EngagementsModule } from './engagements/engagements.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -65,6 +66,7 @@ function jwtSecret(): string {
     SettingsModule,
     EmailsModule,
     ReportsModule,
+    EngagementsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

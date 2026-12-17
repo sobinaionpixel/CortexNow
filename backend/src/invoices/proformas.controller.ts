@@ -5,8 +5,10 @@ import type { AuthUser } from '../auth/credentials.service.js';
 import { ProformasService } from './proformas.service.js';
 
 interface GenerateBody {
-  tenantId: string;
+  tenantId?: string;
   planId?: string;
+  engagementId?: string;
+  installmentNumber?: number;
   quantity?: number;
   billingPeriod: string;
   discountType?: DiscountType;

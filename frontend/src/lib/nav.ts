@@ -9,6 +9,7 @@ import {
   Boxes,
   Wrench,
   Repeat,
+  Handshake,
   IndianRupee,
   CalendarDays,
   FileText,
@@ -78,6 +79,7 @@ export const NAV_SECTIONS: NavSection[] = [
       },
       { label: "Pricing & Rate Management", href: "/plans/rates", icon: IndianRupee },
       { label: "Effective Dates", href: "/plans/rates/effective-dates", icon: CalendarDays },
+      { label: "Subscriptions", href: "/engagements", icon: Handshake },
     ],
   },
   {

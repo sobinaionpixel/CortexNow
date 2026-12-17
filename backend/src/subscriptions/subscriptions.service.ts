@@ -26,6 +26,7 @@ interface CreateSubscriptionInput {
   agreementStart: string;
   agreementEnd: string;
   billingCycle?: BillingCycle;
+  customIntervalMonths?: number | null;
   agreedStudentCount: number;
   ratePerStudent?: number;
   notes?: string;
@@ -67,8 +68,11 @@ export class SubscriptionsService {
 
     const plan = await this.prisma.billingPlan.findUnique({ where: { id: input.planId } });
     if (!plan) throw new NotFoundException('Billing plan not found.');
-    if (plan.chargeType === 'ONE_TIME') {
-      throw new BadRequestException('One-time catalog items cannot be added as recurring subscriptions.');
+    if (!plan.isActive) {
+      throw new BadRequestException('This billing plan is inactive and cannot be used for new subscriptions.');
+    }
+    if ((plan as any).catalogGroup !== 'RECURRING_OFFERING') {
+      throw new BadRequestException('Only Recurring Offering plans can be used for school subscriptions.');
     }
 
     const existingActive = await this.prisma.subscription.findFirst({
@@ -92,8 +96,8 @@ export class SubscriptionsService {
         agreementReference: input.agreementReference?.trim() || null,
         agreementStart,
         agreementEnd,
-        billingCycle: plan.billingCycle,
-        customIntervalMonths: plan.customIntervalMonths,
+        billingCycle: input.billingCycle ?? plan.billingCycle,
+        customIntervalMonths: input.customIntervalMonths ?? plan.customIntervalMonths,
         agreedStudentCount: input.agreedStudentCount,
         currentStudentCount: input.agreedStudentCount,
         ratePerStudent,
