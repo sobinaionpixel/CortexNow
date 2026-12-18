@@ -481,7 +481,10 @@ export function DataTable<T>({
                     key={col.label}
                     className={`px-3 py-2 text-zinc-700 first:pl-0 last:pr-0 ${col.align === "right" ? "text-right" : ""}`}
                   >
-                    {col.render(row)}
+                    {(() => {
+                      const value = col.render(row);
+                      return typeof value === "number" && !Number.isFinite(value) ? "—" : value;
+                    })()}
                   </td>
                 ))}
               </tr>

@@ -82,9 +82,6 @@ export default function InvoiceDetailPage() {
   const receiptsFilter = useDataTableFilter();
   const [downloading, setDownloading] = useState(false);
   const [previewing, setPreviewing] = useState(false);
-  const itemsFilter = useDataTableFilter();
-  const paymentsFilter = useDataTableFilter();
-  const receiptsFilter = useDataTableFilter();
 
   const load = useCallback(() => {
     apiFetch<InvoiceDetail>(`/invoices/${id}`)

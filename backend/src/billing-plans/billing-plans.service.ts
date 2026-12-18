@@ -49,7 +49,7 @@ export class BillingPlansService {
       categoryLabel: plan.categoryLabel ?? null,
       sacCode: plan.sacCode ?? null,
       isActive: plan.isActive,
-      subscriptionCount: plan._count.subscriptions,
+      subscriptionCount: Number(plan._count.subscriptions ?? 0),
       engagementCount: 0,
     }));
   }

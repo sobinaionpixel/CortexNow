@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface CategoryRow {
@@ -135,8 +136,7 @@ export default function CustomerCategoriesPage() {
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
       {showForm && (
-        <div className="mt-6">
-          <Card title={editingId ? "Edit category" : "New category"}>
+        <Modal open={showForm} title={editingId ? "Edit category" : "New category"} onClose={() => { resetForm(); setShowForm(false); }}>
             <form onSubmit={handleSubmit} className="space-y-4">
               {formError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
               <label className="block text-sm">
@@ -177,8 +177,7 @@ export default function CustomerCategoriesPage() {
                 )}
               </div>
             </form>
-          </Card>
-        </div>
+        </Modal>
       )}
 
       {categories && (

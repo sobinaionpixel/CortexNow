@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 type CatalogGroup = "PRODUCT" | "SERVICE" | "RECURRING_OFFERING";
@@ -128,8 +129,7 @@ export default function ProductsServicesPage() {
       {error && <p className="mt-4 text-sm text-red-600">{error}</p>}
 
       {showForm && (
-        <div className="mt-6">
-          <Card title={`New ${meta.label.toLowerCase().replace(/s$/, "")}`}>
+        <Modal open={showForm} title={`New ${meta.label.toLowerCase().replace(/s$/, "")}`} onClose={() => setShowForm(false)}>
             <form onSubmit={handleCreate} className="space-y-4">
               {formError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -158,8 +158,7 @@ export default function ProductsServicesPage() {
                 {saving ? "Saving..." : "Save item"}
               </button>
             </form>
-          </Card>
-        </div>
+        </Modal>
       )}
 
       {plans && (
@@ -183,7 +182,12 @@ export default function ProductsServicesPage() {
                 { label: "Code", render: (r) => <span className="font-mono text-xs text-zinc-500">{r.code}</span> },
                 { label: "Category", render: (r) => r.categoryLabel || "—" },
                 { label: "SAC/HSN", render: (r) => r.sacCode ?? "—" },
-                { label: "Agreements", render: (r) => r.engagementCount + r.subscriptionCount },
+                { label: "Agreements", render: (r) => {
+                  const engagementCount = Number(r.engagementCount ?? 0);
+                  const subscriptionCount = Number(r.subscriptionCount ?? 0);
+                  const total = engagementCount + subscriptionCount;
+                  return Number.isFinite(total) ? total : 0;
+                } },
                 { label: "Status", render: (r) => <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${r.isActive ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-500"}`}>{r.isActive ? "Active" : "Inactive"}</span> },
               ]}
             />

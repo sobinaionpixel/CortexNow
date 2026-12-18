@@ -6,6 +6,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 import { PrintButton } from "@/components/ui/PrintButton";
@@ -159,8 +160,7 @@ export default function PaymentSubmissionsPage() {
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
       {showForm && (
-        <div className="mt-6">
-          <Card title="Record a payment received">
+        <Modal open={showForm} title="Record a payment received" onClose={() => setShowForm(false)} size="lg">
             <form onSubmit={handleSubmit} className="space-y-4">
               {formError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
 
@@ -262,8 +262,7 @@ export default function PaymentSubmissionsPage() {
                 {saving ? "Saving…" : "Record payment"}
               </button>
             </form>
-          </Card>
-        </div>
+        </Modal>
       )}
 
       {payments && (

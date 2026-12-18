@@ -10,7 +10,11 @@ import { NAV_SECTIONS } from "@/lib/nav";
 const HOME = "/dashboard";
 const MENU_PAGES = new Set(
   NAV_SECTIONS.flatMap((section) =>
-    section.items.map((item) => item.href.split("?")[0]),
+    section.items.flatMap((item) =>
+      "children" in item
+        ? item.children.map((child) => child.href.split("?")[0])
+        : [item.href.split("?")[0]],
+    ),
   ),
 );
 const NOT_A_PAGE_TO_RETURN_TO = new Set(["/", "/login"]);

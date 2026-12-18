@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Pencil, Plus, Trash2 } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
+import { Modal } from "@/components/ui/Modal";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface RateRow {
@@ -214,8 +215,7 @@ export default function RateManagementPage() {
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
       {showForm && (
-        <div className="mt-6">
-          <Card title={editingId ? "Edit rate" : "New rate"}>
+        <Modal open={showForm} title={editingId ? "Edit rate" : "New rate"} onClose={() => { resetForm(); setShowForm(false); }}>
             <form onSubmit={handleSubmit} className="space-y-4">
               {formError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
 
@@ -325,8 +325,7 @@ export default function RateManagementPage() {
                 )}
               </div>
             </form>
-          </Card>
-        </div>
+        </Modal>
       )}
 
       {rates && (
