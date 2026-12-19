@@ -107,8 +107,9 @@ export class PaymentsService {
     const transactionRef = optionalText(input.transactionRef, 'Transaction reference', 100);
     if (!transactionRef) throw new BadRequestException('A transaction reference is required.');
     const paymentDate = calendarDate(input.paymentDate, 'Payment date');
-    // One day of slack for time zones ahead of UTC.
-    if (paymentDate.getTime() > Date.now() + 86_400_000) {
+    // Compare calendar days in the same time zone used for Indian billing.
+    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    if (paymentDate.toISOString().slice(0, 10) > today) {
       throw new BadRequestException('The payment date cannot be in the future.');
     }
     const payerName = optionalText(input.payerName, 'Payer name', 150);
@@ -116,7 +117,7 @@ export class PaymentsService {
 
     const invoice = await this.prisma.invoice.findUnique({ where: { id: input.invoiceId } });
     if (!invoice) throw new NotFoundException('Invoice not found.');
-    if (invoice.status === 'CANCELLED' || invoice.status === 'DRAFT') {
+    if (invoice.status === 'CANCELLED' || invoice.status === 'DRAFT' || invoice.status === 'PAID' || Number(invoice.balanceDue) <= 0) {
       throw new BadRequestException('Payments can only be recorded against an issued invoice.');
     }
 
@@ -222,8 +223,11 @@ export class PaymentsService {
       let receiptCreated: { id: string; receiptNumber: string; amountReceived: number } | null = null;
 
       if (approving) {
-        const invoice = await tx.invoice.findUniqueOrThrow({ where: { id: invoiceId! } });
-        if (invoice.status === 'CANCELLED' || invoice.status === 'DRAFT') {
+        const invoice = await tx.invoice.findUniqueOrThrow({
+          where: { id: invoiceId! },
+          include: { proforma: { select: { installmentScheduleId: true } } },
+        });
+        if (invoice.status === 'CANCELLED' || invoice.status === 'DRAFT' || invoice.status === 'PAID' || Number(invoice.balanceDue) <= 0) {
           throw new BadRequestException('This invoice cannot take payments. Reject this payment instead.');
         }
         // Covers payments approved before the unique reference key was filled in.
@@ -243,6 +247,16 @@ export class PaymentsService {
           where: { id: invoice.id },
           data: { amountPaid: newAmountPaid, balanceDue: newBalanceDue, status: newStatus },
         });
+
+        if (invoice.proforma?.installmentScheduleId) {
+          await tx.installmentSchedule.update({
+            where: { id: invoice.proforma.installmentScheduleId },
+            data: {
+              paidAmount: newAmountPaid,
+              ...(newStatus === 'PAID' ? { status: 'PAID', paidAt: new Date() } : {}),
+            },
+          });
+        }
 
         if (allocated > 0) {
           await tx.paymentAllocation.create({

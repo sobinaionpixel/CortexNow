@@ -101,13 +101,16 @@ export class ReportsService {
     const changes = await this.prisma.subscriptionCountChange.findMany({
       where: {
         createdAt: dateRange(filters),
-        subscription: filters.tenantId ? { tenantId: filters.tenantId } : undefined,
+        OR: filters.tenantId ? [
+          { subscription: { tenantId: filters.tenantId } },
+          { engagement: { tenantId: filters.tenantId } },
+        ] : undefined,
       },
-      include: { subscription: { include: { tenant: true } }, changedBy: true, decidedBy: true },
+      include: { engagement: { include: { tenant: true } }, subscription: { include: { tenant: true } }, changedBy: true, decidedBy: true },
       orderBy: { createdAt: 'desc' },
     });
     return changes.map((c) => ({
-      schoolName: c.subscription.tenant.name,
+      schoolName: c.subscription?.tenant.name ?? c.engagement?.tenant?.name,
       previousCount: c.previousCount,
       newCount: c.newCount,
       status: c.status,

@@ -2,7 +2,10 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
 
+import { subscriptionFields, type BasePlanInput } from '../subscription-plans/subscription-plans.service.js';
+
 interface PlanInput {
+  basePlan?: BasePlanInput;
   code: string;
   name: string;
   description?: string;
@@ -12,7 +15,7 @@ interface PlanInput {
   isActive?: boolean;
 }
 
-const VALID_GROUPS = ['PRODUCT', 'SERVICE', 'RECURRING_OFFERING'];
+const VALID_GROUPS = ['PRODUCT', 'SERVICE'];
 
 function blank(value?: string | null) {
   return value && value.trim() !== '' ? value.trim() : null;
@@ -31,13 +34,18 @@ export class BillingPlansService {
 
   async list(catalogGroup?: string, _chargeType?: string, isActive?: boolean) {
     const where: Record<string, unknown> = {};
-    if (VALID_GROUPS.includes(catalogGroup ?? '')) where.catalogGroup = catalogGroup;
+    if (VALID_GROUPS.includes(catalogGroup ?? '')) {
+      where.catalogGroup = catalogGroup;
+    } else {
+      // Always exclude legacy RECURRING_OFFERING — now replaced by SubscriptionPlan
+      where.catalogGroup = { in: VALID_GROUPS };
+    }
     if (isActive !== undefined) where.isActive = isActive;
 
     const plans = await this.prisma.billingPlan.findMany({
       where: Object.keys(where).length ? where : undefined,
       orderBy: [{ catalogGroup: 'asc' }, { name: 'asc' }],
-      include: { _count: { select: { subscriptions: true } } },
+      include: { _count: { select: { subscriptions: true, subscriptionPlans: true, engagements: true } } },
     });
 
     return plans.map((plan) => ({
@@ -50,17 +58,13 @@ export class BillingPlansService {
       sacCode: plan.sacCode ?? null,
       isActive: plan.isActive,
       subscriptionCount: plan._count.subscriptions,
-      engagementCount: 0,
+      subscriptionPlanCount: plan._count.subscriptionPlans,
+      engagementCount: (plan._count as any).engagements ?? 0,
     }));
   }
 
   async getById(id: string) {
-    const plan = await this.prisma.billingPlan.findUnique({
-      where: { id },
-      include: {
-        billingOptions: { orderBy: { createdAt: 'asc' } },
-      },
-    });
+    const plan = await this.prisma.billingPlan.findUnique({ where: { id } });
     if (!plan) throw new NotFoundException('Item not found.');
 
     return {
@@ -72,7 +76,6 @@ export class BillingPlansService {
       categoryLabel: plan.categoryLabel ?? null,
       sacCode: plan.sacCode ?? null,
       isActive: plan.isActive,
-      billingOptions: plan.billingOptions,
     };
   }
 
@@ -91,7 +94,16 @@ export class BillingPlansService {
         catalogGroup,
         categoryLabel: blank(input.categoryLabel),
         sacCode: blank(input.sacCode),
-      } as any,
+        ...(input.basePlan ? {
+          subscriptionPlans: { create: subscriptionFields({
+            ...input.basePlan,
+            name: input.basePlan.name?.trim() || `${input.name.trim()} base plan`,
+            isDefault: true,
+            isActive: true,
+          }) },
+        } : {}),
+      },
+      include: { subscriptionPlans: true },
     });
 
     await this.auditLog.record({
@@ -102,6 +114,11 @@ export class BillingPlansService {
       after: { code: created.code, catalogGroup },
     });
 
+    const [base] = created.subscriptionPlans;
+    if (base) await this.auditLog.record({
+      actorId: adminId, action: 'SUBSCRIPTION_PLAN_CREATED', entityType: 'SubscriptionPlan',
+      entityId: base.id, after: { name: base.name, planId: created.id },
+    });
     return created;
   }
 

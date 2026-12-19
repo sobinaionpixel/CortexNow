@@ -12,13 +12,31 @@ const BORDER = '#27272a';
 const SHADE = '#ececec';
 const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const BOLD = 'Helvetica-Bold';
+const DEFAULT_LOGO_WIDTH = 150;
+const DEFAULT_LOGO_HEIGHT = 60;
+// The logo's rendered size comes entirely from Settings (logoWidth/logoHeight) — nothing here
+// overrides or caps those numbers. The logo lives in its own absolutely-positioned "slot" (see
+// `logoSlot`) that never participates in page layout, so its size can only ever change what's
+// drawn inside that invisible slot — it cannot move, resize or push the company-info block or
+// header height. SLOT_WIDTH is just the reserved layout space (not a logo size limit) — sized to
+// the recommended default logo width so the company-info text keeps its normal wrapping width. A
+// logo configured wider than this still draws at its full configured width; it just overlaps the
+// slot boundary and gets clipped by the slot's `overflow: hidden` instead of growing the header.
+const SLOT_WIDTH = 150;
+const HEADER_HEIGHT = 86;
 
 const styles = StyleSheet.create({
   page: { paddingTop: 28, paddingHorizontal: 28, paddingBottom: 44, fontSize: 8.5, color: '#18181b', fontFamily: 'Helvetica' },
-  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10, minHeight: 54 },
-  logoBox: { width: 56, height: 56 },
-  logo: { width: 56, height: 56, objectFit: 'contain' },
-  sellerBlock: { flex: 1, alignItems: 'flex-end', paddingLeft: 16 },
+  // The header is a fixed-size, non-flex box. The logo lives in its own absolutely-positioned
+  // "slot" that never participates in layout, so its configured size can only ever change what's
+  // drawn inside that invisible slot — it cannot move, resize or push the company-info block.
+  header: { position: 'relative', marginBottom: 10, height: HEADER_HEIGHT },
+  logoSlot: {
+    position: 'absolute', top: 0, left: 0,
+    width: SLOT_WIDTH, height: HEADER_HEIGHT,
+    alignItems: 'flex-start', justifyContent: 'center', overflow: 'hidden',
+  },
+  sellerBlock: { height: HEADER_HEIGHT, alignItems: 'flex-end', justifyContent: 'center', paddingLeft: SLOT_WIDTH + 16 },
   sellerName: { fontFamily: BOLD, fontSize: 15, marginBottom: 3, textAlign: 'right' },
   sellerLine: { fontSize: 8, color: '#3f3f46', textAlign: 'right', lineHeight: 1.35 },
   box: { borderWidth: 1, borderColor: BORDER, borderStyle: 'solid' },
@@ -39,12 +57,12 @@ const styles = StyleSheet.create({
   cellLast: { paddingVertical: 5, paddingHorizontal: 5 },
   cSr: { width: 24 },
   cName: { flex: 1 },
-  cHsn: { width: 52 },
-  cQty: { width: 36, textAlign: 'right' },
-  cRate: { width: 62, textAlign: 'right' },
-  cDisc: { width: 50, textAlign: 'right' },
-  cGst: { width: 38, textAlign: 'right' },
-  cAmt: { width: 70, textAlign: 'right' },
+  cHsn: { width: 66, textAlign: 'center' },
+  cQty: { width: 36, textAlign: 'center' },
+  cRate: { width: 62, textAlign: 'center' },
+  cDisc: { width: 50, textAlign: 'center' },
+  cGst: { width: 38, textAlign: 'center' },
+  cAmt: { width: 70, textAlign: 'center' },
   right: { textAlign: 'right' },
   muted: { color: '#52525b' },
   band: { flexDirection: 'row', borderLeftWidth: 1, borderRightWidth: 1, borderBottomWidth: 1, borderColor: BORDER, borderStyle: 'solid' },
@@ -73,6 +91,14 @@ function clean(value: unknown): string {
 function num(value: unknown): number {
   const n = Number(value ?? 0);
   return Number.isFinite(n) ? n : 0;
+}
+
+/** Logo size is set entirely by Settings (logoWidth/logoHeight) — no hardcoded cap here.
+ *  `objectFit: 'contain'` keeps the uploaded image's own aspect ratio inside that exact size. */
+function logoStyle(config: AppSettings) {
+  const width = num(config.logoWidth) || DEFAULT_LOGO_WIDTH;
+  const height = num(config.logoHeight) || DEFAULT_LOGO_HEIGHT;
+  return { width, height, objectFit: 'contain' } as const;
 }
 
 function plain(value: unknown): string {
@@ -219,7 +245,7 @@ export class ReceiptPdfService {
 
     // Invoice line items
     const rows = invoice
-      ? invoice.items.filter((item) => item.itemType === 'SUBSCRIPTION' || item.itemType === 'ADJUSTMENT')
+      ? invoice.items.filter((item) => item.itemType !== 'DISCOUNT' && item.itemType !== 'TAX')
       : [];
     const taxable = num(invoice?.taxableAmount);
     const totalTax = num(invoice?.cgstAmount) + num(invoice?.sgstAmount) + num(invoice?.igstAmount);
@@ -231,14 +257,12 @@ export class ReceiptPdfService {
 
     // Spread discount across lines proportionally
     let allocated = 0;
-    const lines = rows.map((row, index) => {
-      let disc = 0;
-      if (discountTotal > 0 && rowSum > 0) {
-        disc = index === rows.length - 1
-          ? Math.round((discountTotal - allocated) * 100) / 100
-          : Math.round(((discountTotal * num(row.amount)) / rowSum) * 100) / 100;
-        allocated += disc;
-      }
+    let subtotal = 0;
+    const lines = rows.map((row) => {
+      subtotal = Math.round((subtotal + num(row.amount)) * 100) / 100;
+      const cumulative = rowSum > 0 ? Math.round(discountTotal * subtotal * 100 / rowSum) / 100 : 0;
+      const disc = Math.round((cumulative - allocated) * 100) / 100;
+      allocated = cumulative;
       return { row, disc };
     });
     const totalQty = rows.reduce((sum, row) => sum + num(row.quantity), 0);
@@ -279,7 +303,7 @@ export class ReceiptPdfService {
 
         // Header: logo left, company name/address right
         h(View, { style: styles.header },
-          h(View, { style: { width: num(config.logoWidth) || 56, height: num(config.logoHeight) || 56 } }, logo ? h(Image, { src: logo, style: { width: num(config.logoWidth) || 56, height: num(config.logoHeight) || 56, objectFit: 'contain' } }) : null),
+          logo ? h(View, { style: styles.logoSlot }, h(Image, { src: logo, style: logoStyle(config) })) : null,
           h(View, { style: styles.sellerBlock },
             h(Text, { style: styles.sellerName }, pdfText(sellerName)),
             h(Text, { style: styles.sellerLine }, pdfText(sellerAddress)),
@@ -309,7 +333,7 @@ export class ReceiptPdfService {
         h(View, { style: styles.tableHead, fixed: true, wrap: false },
           h(Text, { style: [styles.cell, styles.cSr] }, 'Sr.'),
           h(Text, { style: [styles.cell, styles.cName] }, 'Product / Service'),
-          h(Text, { style: [styles.cell, styles.cHsn] }, 'HSN/SAC'),
+          h(Text, { style: [styles.cell, styles.cHsn] }, 'HSN / SAC'),
           h(Text, { style: [styles.cell, styles.cQty] }, 'Qty'),
           h(Text, { style: [styles.cell, styles.cRate] }, 'Rate'),
           h(Text, { style: [styles.cell, styles.cDisc] }, 'Disc.'),
@@ -407,19 +431,18 @@ export class ReceiptPdfService {
           ),
         ),
 
-        // Signatory (full row top) + Terms & Conditions (full row bottom)
         h(View, { style: [styles.band, { flexDirection: 'column' }] },
-          h(View, { style: { borderBottomWidth: 1, borderBottomColor: BORDER, borderBottomStyle: 'solid', padding: 6, minHeight: 70 }, wrap: false },
+          h(View, { style: { borderBottomWidth: 1, borderBottomColor: BORDER, borderBottomStyle: 'solid', padding: 6 } },
+            h(Text, { style: styles.bold }, 'Terms & Conditions:'),
+            h(Text, { style: [styles.line, { fontSize: 8 }] }, pdfText(clean(config.receiptTerms || config.invoiceTerms))),
+          ),
+          h(View, { style: { padding: 6, minHeight: 70 }, wrap: false },
             h(Text, null, `For, `, h(Text, { style: styles.bold }, pdfText(sellerName))),
             h(View, { style: { alignItems: 'flex-end' } },
               signature ? h(Image, { src: signature, style: styles.signImage }) : h(View, { style: { height: 34 } }),
               clean(config.authorisedSignatory) ? h(Text, { style: styles.bold }, pdfText(clean(config.authorisedSignatory))) : null,
               h(Text, null, '(Authorised Signatory)'),
             ),
-          ),
-          h(View, { style: { padding: 6 } },
-            h(Text, { style: styles.bold }, 'Terms & Conditions:'),
-            h(Text, { style: [styles.line, { fontSize: 8 }] }, pdfText(clean(config.receiptTerms || config.invoiceTerms))),
           ),
         ),
         clean(config.receiptDeclaration)

@@ -112,7 +112,7 @@ export default function CustomerCategoriesPage() {
         <div>
           <h1 className="text-2xl font-semibold text-zinc-900">Industry Segments</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            The industries CortexNow customers belong to â€” education, retail, healthcare and more.
+            The industries CortexNow customers belong to — education, retail, healthcare and more.
           </p>
         </div>
         <button
@@ -161,7 +161,7 @@ export default function CustomerCategoriesPage() {
                   disabled={saving}
                   className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
                 >
-                  {saving ? "Savingâ€¦" : editingId ? "Save changes" : "Add category"}
+                  {saving ? "Saving…" : editingId ? "Save changes" : "Add category"}
                 </button>
                 {editingId && (
                   <button
@@ -189,7 +189,7 @@ export default function CustomerCategoriesPage() {
             dateFilter={false}
             columns={[
               { label: "Name", render: (r) => r.name },
-              { label: "Description", render: (r) => r.description ?? "â€”" },
+              { label: "Description", render: (r) => r.description ?? "—" },
             ]}
           />
         </div>
@@ -198,7 +198,7 @@ export default function CustomerCategoriesPage() {
       <div className="mt-6">
         <Card title={categories ? `${categories.length} categories` : "Categories"}>
           {categories === null ? (
-            <p className="py-4 text-center text-sm text-zinc-400">Loadingâ€¦</p>
+            <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
           ) : (
             <DataTable
               rows={categories}
@@ -207,7 +207,7 @@ export default function CustomerCategoriesPage() {
               filter={filter}
               columns={[
                 { label: "Name", render: (r) => <span className="font-medium text-zinc-900">{r.name}</span> },
-                { label: "Description", render: (r) => r.description ?? "â€”" },
+                { label: "Description", render: (r) => r.description ?? "—" },
                 { label: "Customers", render: (r) => r.customerCount, align: "right" },
                 {
                   label: "",

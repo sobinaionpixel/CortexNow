@@ -99,6 +99,7 @@ export class DashboardService {
 
     const groups = await this.prisma.invoice.groupBy({
       by: ['billingPeriod'],
+      _count: { _all: true },
       where: { billingPeriod: { in: periodList }, status: { not: 'CANCELLED' } },
       _sum: { totalAmount: true, amountPaid: true },
     });
@@ -106,6 +107,7 @@ export class DashboardService {
 
     return periodList.map((p) => ({
       period: p,
+      invoiceCount: byPeriod.get(p)?._count._all ?? 0,
       billed: Number(byPeriod.get(p)?._sum.totalAmount ?? 0),
       collected: Number(byPeriod.get(p)?._sum.amountPaid ?? 0),
     }));

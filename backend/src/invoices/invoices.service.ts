@@ -144,8 +144,9 @@ export class InvoicesService {
 
       // Release the period so a replacement can be billed.
       await tx.invoiceSchool.updateMany({ where: { invoiceId: id }, data: { activeKey: null } });
+      await tx.proformaItem.updateMany({ where: { proformaId: current.proformaId }, data: { billingKey: null } });
       await tx.proformaSchool.updateMany({ where: { proformaId: current.proformaId }, data: { activeKey: null } });
-      await tx.proformaInvoice.update({ where: { id: current.proformaId }, data: { status: 'SUPERSEDED' } });
+      await tx.proformaInvoice.update({ where: { id: current.proformaId }, data: { status: 'SUPERSEDED', billingKey: null, installmentScheduleId: null } });
 
       return current;
     });

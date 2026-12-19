@@ -4,10 +4,23 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api";
+import { useEngagementData } from "@/lib/use-engagement-data";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
-import { SchoolForm, type SchoolFormData, type CategoryOption } from "@/components/schools/SchoolForm";
+import { SchoolForm, type SchoolFormData, type CategoryOption, SALUTATIONS } from "@/components/schools/SchoolForm";
+
+function splitContactName(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  let salutation = "";
+  if (parts.length > 1 && SALUTATIONS.includes(parts[0])) {
+    salutation = parts.shift()!;
+  }
+  const firstName = parts.shift() ?? "";
+  const lastName = parts.length ? parts.pop()! : "";
+  const middleName = parts.join(" ");
+  return { salutation, firstName, middleName, lastName };
+}
 
 interface Contact {
   id: string;
@@ -97,11 +110,11 @@ interface SchoolDetail {
   payments: PaymentRow[];
 }
 
-function formatCurrency(amount: number) {
+function formatCurrency(amount: number, maximumFractionDigits = 0) {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    maximumFractionDigits,
   }).format(amount);
 }
 
@@ -129,6 +142,7 @@ function toFormData(school: SchoolDetail): SchoolFormData {
     notes: school.notes ?? "",
     customerCategoryId: school.customerCategory?.id ?? "",
     contacts: school.contacts.map((c) => ({
+      ...splitContactName(c.name),
       name: c.name,
       email: c.email,
       phone: c.phone ?? "",
@@ -153,9 +167,10 @@ export default function SchoolDetailPage() {
 
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
-  const [engagements, setEngagements] = useState<EngagementRow[]>([]);
+  const { data: rows, error: engagementsError } = useEngagementData<EngagementRow[]>(`/engagements?tenantId=${id}`);
+  const engagements = rows ?? [];
   const engagementsFilter = useDataTableFilter();
-  const [showSubForm, setShowSubForm] = useState(false);
+  const [showSubForm] = useState(false);
   const [planId, setPlanId] = useState("");
   const [billingCycle, setBillingCycle] = useState("MONTHLY");
   const [customIntervalValue, setCustomIntervalValue] = useState("1");
@@ -165,8 +180,8 @@ export default function SchoolDetailPage() {
   const [agreementStart, setAgreementStart] = useState(new Date().toISOString().slice(0, 10));
   const [agreementEnd, setAgreementEnd] = useState("");
   const [agreementReference, setAgreementReference] = useState("");
-  const [subError, setSubError] = useState<string | null>(null);
-  const [subSaving, setSubSaving] = useState(false);
+  const [subError] = useState<string | null>(null);
+  const [subSaving] = useState(false);
 
   const load = useCallback(() => {
     apiFetch<SchoolDetail>(`/schools/${id}`)
@@ -184,7 +199,6 @@ export default function SchoolDetailPage() {
     load();
     apiFetch<PlanOption[]>("/plans?group=RECURRING_OFFERING&chargeType=RECURRING&isActive=true").then(setPlans).catch(() => {});
     apiFetch<CategoryOption[]>("/customer-categories").then(setCategories).catch(() => {});
-    apiFetch<EngagementRow[]>(`/engagements?tenantId=${id}`).then(setEngagements).catch(() => {});
   }, [load, id]);
 
   // New subscriptions are created through the unified subscription workflow.
@@ -224,6 +238,7 @@ export default function SchoolDetailPage() {
     );
   }
 
+  const legacySubscriptions = school?.subscriptions ?? [];
   if (!school) {
     return <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">Loading…</div>;
   }
@@ -343,10 +358,10 @@ export default function SchoolDetailPage() {
         </Card>
       </section>
 
-      <section className="mt-6">
-        <DataTableToolbar rows={school.subscriptions} columns={[]} filter={subsFilter} dateFilter={false} />
+      {false && <section className="mt-6">
+        <DataTableToolbar rows={legacySubscriptions} columns={[]} filter={subsFilter} dateFilter={false} />
         <Card
-          title={`Legacy subscription history (${school.subscriptions.length})`}
+          title={`Legacy subscription history (${legacySubscriptions.length})`}
         >
           {false && showSubForm && (
             <form onSubmit={handleAddSubscription} className="mb-4 space-y-4 rounded-lg border border-zinc-200 p-4">
@@ -476,7 +491,7 @@ export default function SchoolDetailPage() {
 
           <DataTable
             filter={subsFilter}
-            rows={school.subscriptions}
+            rows={legacySubscriptions}
             rowKey={(row) => row.id}
             empty="No subscriptions yet. Add one so this school can be billed."
             columns={[
@@ -490,9 +505,10 @@ export default function SchoolDetailPage() {
           />
         </Card>
         <DataTablePagination filter={subsFilter} />
-      </section>
+      </section>}
 
       <section className="mt-6">
+        {engagementsError && <p role="alert" className="text-sm text-red-600">Could not refresh subscriptions.</p>}
         <DataTableToolbar rows={engagements} columns={[]} filter={engagementsFilter} dateFilter={false} />
         <Card
           title={`Subscriptions (${engagements.length})`}
@@ -513,7 +529,8 @@ export default function SchoolDetailPage() {
             columns={[
               { label: "Plan", render: (r) => r.planName },
               { label: "Type", render: (r) => r.chargeType.replace("_", " ") },
-              { label: "Rate", render: (r) => formatCurrency(r.agreedRate), align: "right" },
+              { label: "Qty", render: (r) => r.quantity ?? "—", align: "right" },
+              { label: "Unit price", render: (r) => formatCurrency(r.agreedRate, 2), align: "right" },
               { label: "Start", render: (r) => formatDate(r.startDate) },
               { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
               {

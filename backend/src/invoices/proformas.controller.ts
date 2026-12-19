@@ -8,6 +8,7 @@ interface GenerateBody {
   tenantId?: string;
   planId?: string;
   engagementId?: string;
+  additionalEngagementIds?: string[];
   installmentNumber?: number;
   quantity?: number;
   billingPeriod: string;

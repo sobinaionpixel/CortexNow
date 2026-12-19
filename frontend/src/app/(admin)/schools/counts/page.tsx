@@ -80,7 +80,7 @@ export default function StudentCountsPage() {
       <div className="mt-6">
         <Card title={subscriptions ? `${subscriptions.length} subscriptions` : "Subscriptions"}>
           {subscriptions === null ? (
-            <p className="py-4 text-center text-sm text-zinc-400">Loadingâ€¦</p>
+            <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
           ) : (
             <DataTable
               rows={subscriptions}

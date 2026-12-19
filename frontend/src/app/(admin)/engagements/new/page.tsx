@@ -1,133 +1,25 @@
 "use client";
 
-import { Suspense, useEffect, useRef, useState, type FormEvent } from "react";
+import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { ChevronDown, Search, X } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 
-const GROUP_META: Record<string, { label: string; color: string }> = {
-  PRODUCT: { label: "Product", color: "bg-blue-50 text-blue-700" },
-  SERVICE: { label: "Service", color: "bg-violet-50 text-violet-700" },
-  RECURRING_OFFERING: { label: "Recurring", color: "bg-emerald-50 text-emerald-700" },
-};
-
-function PlanCombobox({
-  plans,
-  value,
-  onChange,
-}: {
-  plans: PlanOption[];
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState("");
-  const ref = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    function onClickOutside(e: MouseEvent) {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    }
-    document.addEventListener("mousedown", onClickOutside);
-    return () => document.removeEventListener("mousedown", onClickOutside);
-  }, []);
-
-  const selected = plans.find((p) => p.id === value) ?? null;
-
-  const filtered = query.trim()
-    ? plans.filter((p) =>
-        p.name.toLowerCase().includes(query.toLowerCase()) ||
-        p.code.toLowerCase().includes(query.toLowerCase())
-      )
-    : plans;
-
-  const groups = ["PRODUCT", "SERVICE", "RECURRING_OFFERING"].map((g) => ({
-    key: g,
-    label: GROUP_META[g]?.label ?? g,
-    items: filtered.filter((p) => p.catalogGroup === g),
-  })).filter((g) => g.items.length > 0);
-
-  return (
-    <div ref={ref} className="relative">
-      <button
-        type="button"
-        onClick={() => { setOpen((v) => !v); setQuery(""); }}
-        className="flex w-full items-center justify-between rounded-md border border-zinc-300 bg-white px-3 py-2 text-sm text-left hover:border-zinc-400 focus:outline-none focus:ring-2 focus:ring-zinc-900 focus:ring-offset-1"
-      >
-        {selected ? (
-          <span className="flex items-center gap-2 min-w-0">
-            <span className={`shrink-0 rounded px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wide ${GROUP_META[selected.catalogGroup]?.color ?? "bg-zinc-100 text-zinc-600"}`}>
-              {GROUP_META[selected.catalogGroup]?.label ?? selected.catalogGroup}
-            </span>
-            <span className="truncate font-medium text-zinc-900">{selected.name}</span>
-            <span className="shrink-0 font-mono text-xs text-zinc-400">{selected.code}</span>
-          </span>
-        ) : (
-          <span className="text-zinc-400">Select item…</span>
-        )}
-        <ChevronDown className={`ml-2 h-4 w-4 shrink-0 text-zinc-400 transition-transform ${open ? "rotate-180" : ""}`} />
-      </button>
-
-      {open && (
-        <div className="absolute z-50 mt-1 w-full rounded-lg border border-zinc-200 bg-white shadow-lg">
-          <div className="border-b border-zinc-100 p-2">
-            <div className="flex items-center gap-2 rounded-md border border-zinc-200 bg-zinc-50 px-2.5 py-1.5">
-              <Search className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
-              <input
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by name or code…"
-                className="flex-1 bg-transparent text-sm text-zinc-900 placeholder-zinc-400 outline-none"
-              />
-              {query && (
-                <button type="button" onClick={() => setQuery("")}>
-                  <X className="h-3.5 w-3.5 text-zinc-400 hover:text-zinc-600" />
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="max-h-64 overflow-y-auto py-1">
-            {filtered.length === 0 && (
-              <p className="px-4 py-3 text-sm text-zinc-400">No items match "{query}"</p>
-            )}
-            {filtered.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => { onChange(p.id); setOpen(false); setQuery(""); }}
-                className={`flex w-full items-center gap-3 px-3 py-2 text-left text-sm hover:bg-zinc-50 ${value === p.id ? "bg-zinc-50" : ""}`}
-              >
-                <span className="flex-1 font-medium text-zinc-900">{p.name}</span>
-                <span className="shrink-0 font-mono text-xs text-zinc-400">{p.code}</span>
-                {value === p.id && <span className="shrink-0 text-zinc-400">✓</span>}
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
 interface TenantOption { id: string; name: string; status: string; }
 interface PlanOption { id: string; code: string; name: string; catalogGroup: string; isActive: boolean; }
-interface BillingOption {
+interface SubscriptionPlanOption {
   id: string;
-  chargeType: "ONE_TIME" | "INSTALLMENT" | "RECURRING" | "CUSTOM";
-  installmentCount: number | null;
-  installmentFrequency: string | null;
-  billingCycle: string | null;
+  name: string;
+  pricingBasis: string;
+  billingCycle: string;
   customIntervalMonths: number | null;
-  subscriptionDurationMonths: number | null;
-  rate: number | null;
+  installmentCount: number | null;
+  baseRate: number;
   gstRate: number | null;
+  dueDays: number;
+  isDefault: boolean;
   isActive: boolean;
-  notes: string | null;
 }
-
 const CYCLES = [
   { value: "MONTHLY", label: "Monthly" },
   { value: "QUARTERLY", label: "Quarterly" },
@@ -156,11 +48,11 @@ function NewEngagementForm() {
 
   const [tenants, setTenants] = useState<TenantOption[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
-  const [options, setOptions] = useState<BillingOption[]>([]);
+  const [subscriptionPlans, setSubscriptionPlans] = useState<SubscriptionPlanOption[]>([]);
+  const [subscriptionPlanId, setSubscriptionPlanId] = useState("");
 
   const [tenantId, setTenantId] = useState(searchParams.get("tenantId") ?? "");
   const [planId, setPlanId] = useState("");
-  const [billingOptionId, setBillingOptionId] = useState("");
 
   // Pricing & payment terms (all configurable per engagement)
   const [pricingBasis, setPricingBasis] = useState("FIXED_AMOUNT");
@@ -179,7 +71,8 @@ function NewEngagementForm() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
   const [notes, setNotes] = useState("");
-  const [customSchedule, setCustomSchedule] = useState<Array<{ amount: string; dueDate: string; milestone: string }>>([
+  const [intervalDays, setIntervalDays] = useState("1");
+  const [scheduleRows, setScheduleRows] = useState<Array<{ amount: string; dueDate: string; milestone: string }>>([
     { amount: "", dueDate: "", milestone: "" },
   ]);
 
@@ -196,34 +89,60 @@ function NewEngagementForm() {
   }, []);
 
   useEffect(() => {
-    if (!planId) { setOptions([]); setBillingOptionId(""); return; }
-    apiFetch<BillingOption[]>(`/plans/${planId}/billing-options`)
+    if (!planId) return;
+    let current = true;
+    apiFetch<SubscriptionPlanOption[]>(`/subscription-plans/by-plan/${planId}`)
       .then((rows) => {
-        const active = rows.filter((o) => o.isActive);
-        setOptions(active);
+        if (!current) return;
+        const active = rows.filter((r) => r.isActive);
+        setSubscriptionPlans(active);
+        const def = active.find((r) => r.isDefault);
+        if (def) applySubscriptionPlan(def);
       })
-      .catch(() => setOptions([]));
+      .catch(() => { if (current) setSubscriptionPlans([]); });
+    return () => { current = false; };
   }, [planId]);
 
-  function applyTemplate(opt: BillingOption) {
-    setBillingOptionId(opt.id);
-    setChargeType(opt.chargeType);
-    if (opt.billingCycle) setBillingCycle(opt.billingCycle);
-    if (opt.installmentCount) setInstallmentCount(String(opt.installmentCount));
-    if (opt.installmentFrequency) setInstallmentFreq(opt.installmentFrequency);
-    if (opt.customIntervalMonths) setCustomIntervalValue(String(opt.customIntervalMonths));
-    if (opt.rate != null) setAgreedRate(String(opt.rate));
-    if (opt.gstRate != null) setAgreedGstRate(String(opt.gstRate));
+  function applySubscriptionPlan(sp: SubscriptionPlanOption) {
+    setSubscriptionPlanId(sp.id);
+    const installment = sp.pricingBasis === "INSTALLMENT";
+    if (sp.pricingBasis === "ONE_TIME" || installment) {
+      setPricingBasis("FIXED_AMOUNT");
+    } else {
+      setPricingBasis(sp.pricingBasis);
+    }
+    setChargeType(installment ? "INSTALLMENT" : sp.pricingBasis === "ONE_TIME" ? "ONE_TIME" : "RECURRING");
+    if (installment) setInstallmentCount(String(sp.installmentCount ?? 3));
+    setBillingCycle(sp.billingCycle);
+    if (sp.customIntervalMonths) setCustomIntervalValue(String(sp.customIntervalMonths));
+    setAgreedRate(String(sp.baseRate));
+    setAgreedGstRate(sp.gstRate == null ? "" : String(sp.gstRate));
+    setDueDays(String(sp.dueDays));
   }
 
+  const byDays = chargeType === "CUSTOM" && billingCycle === "DAYS";
+  const byDate = chargeType === "CUSTOM" && (billingCycle === "DATES" || byDays);
+  const days = Number(intervalDays);
+  const validDays = Number.isSafeInteger(days) && days > 0;
+  // Use the same calendar dates for the preview, validation and submission.
+  const customSchedule = scheduleRows.map((row, index) => {
+    if (!byDays || index === 0) return row;
+    const first = scheduleRows[0].dueDate;
+    if (!first || !validDays) return { ...row, dueDate: "" };
+    const date = new Date(first);
+    date.setUTCDate(date.getUTCDate() + index * days);
+    const dueDate = date.getUTCFullYear() <= 9999 ? date.toISOString().slice(0, 10) : "";
+    return { ...row, dueDate };
+  });
+
   function addScheduleEntry() {
-    setCustomSchedule((s) => [...s, { amount: "", dueDate: "", milestone: "" }]);
+    setScheduleRows((rows) => [...rows, { amount: "", dueDate: "", milestone: "" }]);
   }
   function removeScheduleEntry(i: number) {
-    setCustomSchedule((s) => s.filter((_, idx) => idx !== i));
+    setScheduleRows(customSchedule.filter((_, idx) => idx !== i));
   }
   function updateScheduleEntry(i: number, field: "amount" | "dueDate" | "milestone", value: string) {
-    setCustomSchedule((s) => s.map((e, idx) => (idx === i ? { ...e, [field]: value } : e)));
+    setScheduleRows((rows) => rows.map((row, idx) => (idx === i ? { ...row, [field]: value } : row)));
   }
 
   const rateNum = Number(agreedRate) || 0;
@@ -247,7 +166,11 @@ function NewEngagementForm() {
     if (!agreedRate || Number(agreedRate) <= 0) { setError("Enter an agreed rate greater than zero."); return; }
     if (!startDate) { setError("Enter a start date."); return; }
 
-    if (chargeType === "CUSTOM" && customSchedule.length > 0) {
+    if (byDays && !validDays) { setError("Enter a positive whole number of days."); return; }
+    const hasScheduleEntries = chargeType === "CUSTOM" && customSchedule.some(
+      (row) => row.amount.trim() !== "" || row.dueDate !== "" || row.milestone.trim() !== "",
+    );
+    if (chargeType === "CUSTOM" && (byDate || hasScheduleEntries)) {
       for (let i = 0; i < customSchedule.length; i++) {
         if (!customSchedule[i].amount || Number(customSchedule[i].amount) <= 0) {
           setError(`Payment ${i + 1}: enter a valid amount.`); return;
@@ -265,25 +188,25 @@ function NewEngagementForm() {
         body: JSON.stringify({
           tenantId,
           planId,
-          billingOptionId: billingOptionId || undefined,
+          subscriptionPlanId: subscriptionPlanId || undefined,
           pricingBasis,
           unitDescription: pricingBasis === "PER_UNIT" ? unitDescription.trim() || undefined : undefined,
           chargeType,
-          billingCycle: (chargeType === "RECURRING" || chargeType === "CUSTOM") ? billingCycle : undefined,
-          customIntervalMonths: (chargeType === "RECURRING" || chargeType === "CUSTOM") && billingCycle === "CUSTOM"
+          billingCycle: !byDate && (chargeType === "RECURRING" || chargeType === "CUSTOM") ? billingCycle : undefined,
+          customIntervalMonths: !byDate && (chargeType === "RECURRING" || chargeType === "CUSTOM") && billingCycle === "CUSTOM"
             ? getCustomIntervalMonths() : undefined,
           agreedRate: Number(agreedRate),
           agreedGstRate: agreedGstRate ? Number(agreedGstRate) : undefined,
-          quantity: pricingBasis === "PER_UNIT" ? Number(quantity) || 1 : 1,
-          dueDays: Number(dueDays) || 15,
+          quantity: !isFixed ? Number(quantity) : 1,
+          dueDays: dueDays === "" ? 15 : Number(dueDays),
           installmentCount: chargeType === "INSTALLMENT" ? Number(installmentCount) : undefined,
           installmentFrequency: chargeType === "INSTALLMENT" ? installmentFreq : undefined,
           installmentIntervalMonths: chargeType === "INSTALLMENT" && installmentFreq === "CUSTOM"
             ? Number(installmentIntervalMonths) : undefined,
           startDate,
-          endDate: endDate || undefined,
+          endDate: chargeType === "ONE_TIME" ? undefined : endDate || undefined,
           notes: notes.trim() || undefined,
-          customPaymentSchedule: chargeType === "CUSTOM" && customSchedule.length > 0
+          customPaymentSchedule: chargeType === "CUSTOM" && (byDate || hasScheduleEntries) && customSchedule.length > 0
             ? customSchedule.map((e) => ({ amount: Number(e.amount), dueDate: e.dueDate, milestone: e.milestone.trim() || undefined }))
             : undefined,
         }),
@@ -314,35 +237,42 @@ function NewEngagementForm() {
               </select>
             </label>
 
-            <div className="block text-sm">
+            <label className="block text-sm">
               <span className="text-zinc-600">Product / Service *</span>
-              <div className="mt-1">
-                <PlanCombobox
-                  plans={plans}
-                  value={planId}
-                  onChange={(id) => { setPlanId(id); setBillingOptionId(""); }}
-                />
-              </div>
-            </div>
+              <select
+                value={planId}
+                onChange={(e) => {
+                  setPlanId(e.target.value);
+                  setSubscriptionPlans([]);
+                  setSubscriptionPlanId("");
+                }}
+                className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-zinc-900"
+              >
+                <option value="">Select item…</option>
+                {plans.map((p) => (
+                  <option key={p.id} value={p.id}>{p.name} ({p.code})</option>
+                ))}
+              </select>
+            </label>
 
-            {planId && options.length > 0 && (
+            {planId && subscriptionPlans.length > 0 && (
               <div>
-                <p className="text-sm text-zinc-600">Pre-fill from template <span className="text-zinc-400">(optional — you can still change any field below)</span></p>
+                <p className="text-sm text-zinc-600">Subscription plan <span className="text-zinc-400">(default auto-applied — you can switch or override fields below)</span></p>
                 <div className="mt-2 flex flex-wrap gap-2">
-                  {options.map((opt) => (
+                  {subscriptionPlans.map((sp) => (
                     <button
-                      key={opt.id}
+                      key={sp.id}
                       type="button"
-                      onClick={() => applyTemplate(opt)}
-                      className={`rounded-md border px-3 py-1.5 text-xs font-medium ${billingOptionId === opt.id ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300 text-zinc-700 hover:bg-zinc-50"}`}
+                      onClick={() => applySubscriptionPlan(sp)}
+                      className={`rounded-md border px-3 py-1.5 text-xs font-medium ${subscriptionPlanId === sp.id ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-300 text-zinc-700 hover:bg-zinc-50"}`}
                     >
-                      {opt.chargeType === "ONE_TIME" ? "One-time" : opt.chargeType === "INSTALLMENT" ? `${opt.installmentCount}× installments` : opt.chargeType === "CUSTOM" ? "Custom" : `Recurring · ${opt.billingCycle ?? ""}`}
-                      {opt.rate != null ? ` · ₹${opt.rate}` : ""}
+                      {sp.name} · {sp.billingCycle === "CUSTOM" ? `Every ${sp.customIntervalMonths}m` : sp.billingCycle.charAt(0) + sp.billingCycle.slice(1).toLowerCase()} · ₹{sp.baseRate}
+                      {sp.isDefault && " ★"}
                     </button>
                   ))}
-                  {billingOptionId && (
-                    <button type="button" onClick={() => setBillingOptionId("")} className="rounded-md border border-zinc-200 px-3 py-1.5 text-xs text-zinc-500 hover:bg-zinc-50">
-                      Clear template
+                  {subscriptionPlanId && (
+                    <button type="button" onClick={() => setSubscriptionPlanId("")} className="rounded-md border border-zinc-200 px-3 py-1.5 text-xs text-zinc-500 hover:bg-zinc-50">
+                      Clear
                     </button>
                   )}
                 </div>
@@ -379,9 +309,9 @@ function NewEngagementForm() {
                 <span className="text-zinc-600">GST rate (%)</span>
                 <input type="number" min={0} max={100} step="0.01" value={agreedGstRate} onChange={(e) => setAgreedGstRate(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" placeholder="0" />
               </label>
-              {pricingBasis === "PER_UNIT" && (
+              {!isFixed && (
                 <label className="block text-sm">
-                  <span className="text-zinc-600">{`${unitLabel.charAt(0).toUpperCase() + unitLabel.slice(1)} count`}</span>
+                  <span className="text-zinc-600">Unit count</span>
                   <input type="number" min={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
                 </label>
               )}
@@ -391,7 +321,7 @@ function NewEngagementForm() {
               </label>
             </div>
 
-            {pricingBasis === "PER_UNIT" && rateNum > 0 && (
+            {!isFixed && rateNum > 0 && qty > 0 && (
               <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
                 <span className="font-medium">Total: </span>
                 <strong>{formatCurrency(agreedTotal)}</strong>
@@ -406,7 +336,14 @@ function NewEngagementForm() {
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
               <label className="block text-sm">
                 <span className="text-zinc-600">How to charge *</span>
-                <select value={chargeType} onChange={(e) => setChargeType(e.target.value as ChargeType)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
+                <select value={chargeType} onChange={(e) => {
+                  const next = e.target.value as ChargeType;
+                  setChargeType(next);
+                  if (next === "ONE_TIME") setEndDate("");
+                  if (next === "CUSTOM") setBillingCycle("DATES");
+                  else if (byDate) setBillingCycle("MONTHLY");
+                  if (byDays && validDays) setScheduleRows(customSchedule);
+                }} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
                   <option value="ONE_TIME">One-time payment</option>
                   <option value="INSTALLMENT">Installment plan</option>
                   <option value="RECURRING">Recurring payment</option>
@@ -438,10 +375,23 @@ function NewEngagementForm() {
               {(chargeType === "RECURRING" || chargeType === "CUSTOM") && (
                 <label className="block text-sm">
                   <span className="text-zinc-600">{chargeType === "CUSTOM" ? "Charge frequency" : "Billing frequency"}</span>
-                  <select value={billingCycle} onChange={(e) => setBillingCycle(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
-                    {chargeType === "CUSTOM" && <option value="ONE_TIME">One-time only</option>}
+                  <select value={billingCycle} onChange={(e) => {
+                    if (byDays && validDays) setScheduleRows(customSchedule);
+                    setBillingCycle(e.target.value);
+                  }} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
+                    {chargeType === "CUSTOM" && <option value="DATES">Specific payment dates</option>}
+                    {chargeType === "CUSTOM" && <option value="DAYS">Every N days</option>}
                     {CYCLES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
                   </select>
+                </label>
+              )}
+
+              {byDays && (
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Number of days between payments *</span>
+                  <input type="number" required min={1} step={1} value={intervalDays}
+                    onChange={(e) => setIntervalDays(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
                 </label>
               )}
 
@@ -481,10 +431,13 @@ function NewEngagementForm() {
                 </div>
                 {rateNum > 0 && (
                   <p className="text-xs text-zinc-500">
-                    Agreed total: <strong>{formatCurrency(rateNum)}</strong> · Scheduled:{" "}
+                    Agreed total: <strong>{formatCurrency(agreedTotal)}</strong> · Scheduled:{" "}
                     <strong>{formatCurrency(customSchedule.reduce((s, e) => s + (Number(e.amount) || 0), 0))}</strong>
                   </p>
                 )}
+                {byDate && <p className="text-xs text-zinc-500">{byDays
+                  ? "Choose the first due date. Later dates update automatically. To edit them individually, select Specific payment dates."
+                  : "Choose a date for each payment. Dates can be any number of days apart."}</p>}
                 {customSchedule.map((entry, i) => (
                   <div key={i} className="grid grid-cols-[1fr_1fr_2fr_auto] gap-2 items-end">
                     <label className="block text-sm">
@@ -493,7 +446,7 @@ function NewEngagementForm() {
                     </label>
                     <label className="block text-sm">
                       {i === 0 && <span className="text-zinc-600 text-xs">Due date *</span>}
-                      <input type="date" value={entry.dueDate} onChange={(e) => updateScheduleEntry(i, "dueDate", e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-2 py-1.5 text-sm" />
+                      <input type="date" readOnly={byDays && i > 0} value={entry.dueDate} onChange={(e) => updateScheduleEntry(i, "dueDate", e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-2 py-1.5 text-sm" />
                     </label>
                     <label className="block text-sm">
                       {i === 0 && <span className="text-zinc-600 text-xs">Milestone / description</span>}
@@ -509,16 +462,27 @@ function NewEngagementForm() {
 
             <hr className="border-zinc-100" />
 
-            <p className="text-sm font-medium text-zinc-900">Agreement period</p>
+            <p className="text-sm font-medium text-zinc-900">{chargeType === "ONE_TIME" ? "Payment date" : "Agreement period"}</p>
             <div className="grid grid-cols-2 gap-4">
               <label className="block text-sm">
-                <span className="text-zinc-600">Start date *</span>
-                <input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
+                <span className="text-zinc-600">{chargeType === "ONE_TIME" ? "Billing date *" : "Start date *"}</span>
+                <input
+                  type="date"
+                  value={startDate}
+                  onChange={(e) => {
+                    const value = e.target.value;
+                    setStartDate(value);
+                    setScheduleRows((rows) => rows.map((row, i) => (i === 0 && !row.dueDate ? { ...row, dueDate: value } : row)));
+                  }}
+                  className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
+                />
               </label>
-              <label className="block text-sm">
-                <span className="text-zinc-600">End date (blank = open-ended)</span>
-                <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
-              </label>
+              {chargeType !== "ONE_TIME" && (
+                <label className="block text-sm">
+                  <span className="text-zinc-600">End date (blank = open-ended)</span>
+                  <input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
+                </label>
+              )}
             </div>
 
             <label className="block text-sm">

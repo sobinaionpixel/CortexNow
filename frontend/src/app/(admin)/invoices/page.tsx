@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Bell, Check, Mail, Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
@@ -44,8 +44,17 @@ function formatDate(value: string | null) {
   );
 }
 
-export default function InvoiceManagementPage() {
+export default function InvoiceManagementPageWrapper() {
+  return (
+    <Suspense fallback={<div className="flex flex-1 items-center justify-center text-sm text-zinc-500">Loading…</div>}>
+      <InvoiceManagementPage />
+    </Suspense>
+  );
+}
+
+function InvoiceManagementPage() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [proformas, setProformas] = useState<ProformaRow[] | null>(null);
   const [invoices, setInvoices] = useState<InvoiceRow[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +66,33 @@ export default function InvoiceManagementPage() {
   const [reminderSendingId, setReminderSendingId] = useState<string | null>(null);
   const [reminderError, setReminderError] = useState<string | null>(null);
   const [invoicePrefix, setInvoicePrefix] = useState<string>("CN");
-  const [statusFilter, setStatusFilter] = useState<string>("ALL");
+  const validStatuses = ["ALL", "ISSUED", "PARTIALLY_PAID", "PAID", "OVERDUE", "CANCELLED"];
+  const initialStatus = searchParams.get("status")?.toUpperCase() ?? "ALL";
+  const [statusFilter, setStatusFilter] = useState<string>(
+    validStatuses.includes(initialStatus) ? initialStatus : "ALL"
+  );
+  // Arriving with a status filter (e.g. from the dashboard breakdown) always means "show me
+  // invoices with this status" — so that deep link should land on the Invoices tab, not Proformas.
+  const [tab, setTab] = useState<"PROFORMAS" | "INVOICES">(
+    validStatuses.includes(initialStatus) && initialStatus !== "ALL" ? "INVOICES" : "PROFORMAS"
+  );
+  // Which status (if any) the page was redirected to from outside (e.g. the dashboard
+  // breakdown). Only this drives reordering the chip row — clicking a chip afterward just
+  // changes the filter and keeps the chips in their normal fixed order.
+  const [redirectedStatus, setRedirectedStatus] = useState<string | null>(
+    validStatuses.includes(initialStatus) && initialStatus !== "ALL" ? initialStatus : null
+  );
+
+  useEffect(() => {
+    const param = searchParams.get("status")?.toUpperCase() ?? "ALL";
+    if (validStatuses.includes(param) && param !== statusFilter) {
+      setStatusFilter(param);
+    }
+    if (validStatuses.includes(param) && param !== "ALL") {
+      setTab("INVOICES");
+      setRedirectedStatus(param);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     Promise.all([
@@ -150,6 +185,25 @@ export default function InvoiceManagementPage() {
       {invoiceEmailError && <p className="mt-6 text-sm text-red-600">{invoiceEmailError}</p>}
       {reminderError && <p className="mt-6 text-sm text-red-600">{reminderError}</p>}
 
+      <div className="mt-6 flex gap-2 border-b border-zinc-200">
+        {([
+          { key: "PROFORMAS", label: `Proformas awaiting action (${pending.length})` },
+          { key: "INVOICES", label: `All invoices (${invoices?.length ?? 0})` },
+        ] as const).map((t) => (
+          <button
+            key={t.key}
+            type="button"
+            onClick={() => setTab(t.key)}
+            className={`-mb-px border-b-2 px-3 py-2 text-sm font-medium ${
+              tab === t.key ? "border-zinc-900 text-zinc-900" : "border-transparent text-zinc-500 hover:text-zinc-700"
+            }`}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "PROFORMAS" && (
       <div className="mt-6">
         <Card title={`Proformas awaiting action (${pending.length})`}>
           {proformas === null ? (
@@ -195,7 +249,10 @@ export default function InvoiceManagementPage() {
           )}
         </Card>
       </div>
+      )}
 
+      {tab === "INVOICES" && (
+      <>
       {invoices && (
         <div className="mt-6">
           <DataTableToolbar
@@ -215,14 +272,20 @@ export default function InvoiceManagementPage() {
       <div className="mt-6">
         {invoices && (
           <div className="mb-3 flex flex-wrap gap-2">
-            {(["ALL", "ISSUED", "PARTIALLY_PAID", "PAID", "OVERDUE"] as const).map((s) => {
+            {(() => {
+              const order = ["ALL", "ISSUED", "PARTIALLY_PAID", "PAID", "OVERDUE", "CANCELLED"] as const;
+              // Only a redirect from outside (e.g. the dashboard breakdown) brings its status to
+              // the front. Clicking a chip in-page just changes the filter and leaves the chip
+              // row in its normal fixed order.
+              return redirectedStatus ? [redirectedStatus, ...order.filter((s) => s !== redirectedStatus)] : order;
+            })().map((s) => {
               const label = s === "ALL" ? "All" : s === "PARTIALLY_PAID" ? "Partially paid" : s.charAt(0) + s.slice(1).toLowerCase();
               const count = s === "ALL" ? invoices.length : invoices.filter((r) => r.status === s).length;
               const active = statusFilter === s;
               return (
                 <button
                   key={s}
-                  onClick={() => { setStatusFilter(s); invoiceFilter.setPage(0); }}
+                  onClick={() => { setStatusFilter(s); invoiceFilter.setPage(0); setRedirectedStatus(null); }}
                   className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${active ? "border-zinc-900 bg-zinc-900 text-white" : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-400"}`}
                 >
                   {label} <span className={active ? "text-zinc-300" : "text-zinc-400"}>({count})</span>
@@ -296,6 +359,8 @@ export default function InvoiceManagementPage() {
         </Card>
         {invoices && <DataTablePagination filter={invoiceFilter} />}
       </div>
+      </>
+      )}
     </div>
   );
 }

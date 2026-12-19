@@ -127,7 +127,7 @@ export default function CountApprovalPage() {
       <div className="mt-6">
         <Card title={changes ? `${changes.length} changes` : "Count changes"}>
           {changes === null ? (
-            <p className="py-4 text-center text-sm text-zinc-400">Loadingâ€¦</p>
+            <p className="py-4 text-center text-sm text-zinc-400">Loading…</p>
           ) : (
             <DataTable
               rows={changes}
@@ -144,7 +144,7 @@ export default function CountApprovalPage() {
                     </Link>
                   ),
                 },
-                { label: "Previous â†’ New", render: (r) => `${r.previousCount} â†’ ${r.newCount}` },
+                { label: "Previous → New", render: (r) => `${r.previousCount} → ${r.newCount}` },
                 {
                   label: "Difference",
                   render: (r) => (
@@ -168,7 +168,7 @@ export default function CountApprovalPage() {
                 { label: "Changed by", render: (r) => r.changedBy },
                 { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
                 {
-                  label: "",
+                  label: "Actions",
                   render: (r) =>
                     r.status === "PENDING" ? (
                       <div className="flex justify-end gap-2">
@@ -188,7 +188,7 @@ export default function CountApprovalPage() {
                         </button>
                       </div>
                     ) : (
-                      <span className="text-xs text-zinc-400">â€”</span>
+                      <span className="text-xs text-zinc-400">—</span>
                     ),
                   align: "right",
                 },

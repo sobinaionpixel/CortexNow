@@ -201,6 +201,9 @@ export default function SettingsPage() {
     );
   }
 
+  const logoWidth = settings.logoWidth || 150;
+  const logoHeight = settings.logoHeight || 60;
+
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
       <header className="flex items-center justify-between">
@@ -243,10 +246,14 @@ export default function SettingsPage() {
                   <img
                     src={settings.logoUrl.startsWith("/uploads") ? `${API_URL}${settings.logoUrl}` : settings.logoUrl}
                     alt="Company logo"
-                    className="h-20 w-20 rounded-md border border-zinc-200 object-contain"
+                    className="shrink-0 rounded-md border border-zinc-200 object-contain"
+                    style={{ width: logoWidth, height: logoHeight }}
                   />
                 ) : (
-                  <div className="flex h-20 w-20 items-center justify-center rounded-md border border-dashed border-zinc-300 text-xs text-zinc-400">
+                  <div
+                    className="flex shrink-0 items-center justify-center rounded-md border border-dashed border-zinc-300 text-xs text-zinc-400"
+                    style={{ width: logoWidth, height: logoHeight }}
+                  >
                     None
                   </div>
                 )}
@@ -277,29 +284,33 @@ export default function SettingsPage() {
                 </div>
               </div>
               {logoError && <p className="mt-2 text-xs text-red-600">{logoError}</p>}
-              <div className="mt-3 flex items-center gap-3">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-zinc-500">Width (px)</span>
-                  <input
-                    type="number"
-                    min={20}
-                    max={300}
-                    value={settings.logoWidth}
-                    onChange={(e) => set("logoWidth", Number(e.target.value))}
-                    className="w-20 rounded-md border border-zinc-300 px-2 py-1.5 text-sm text-zinc-700"
-                  />
-                </label>
-                <label className="block">
-                  <span className="mb-1 block text-xs font-medium text-zinc-500">Height (px)</span>
-                  <input
-                    type="number"
-                    min={20}
-                    max={300}
-                    value={settings.logoHeight}
-                    onChange={(e) => set("logoHeight", Number(e.target.value))}
-                    className="w-20 rounded-md border border-zinc-300 px-2 py-1.5 text-sm text-zinc-700"
-                  />
-                </label>
+              <div className="mt-3">
+                <div className="flex items-center gap-3">
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-zinc-500">Width (px)</span>
+                    <input
+                      type="number"
+                      min={20}
+                      value={settings.logoWidth}
+                      onChange={(e) => set("logoWidth", Number(e.target.value))}
+                      className="w-20 rounded-md border border-zinc-300 px-2 py-1.5 text-sm text-zinc-700"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-xs font-medium text-zinc-500">Height (px)</span>
+                    <input
+                      type="number"
+                      min={20}
+                      value={settings.logoHeight}
+                      onChange={(e) => set("logoHeight", Number(e.target.value))}
+                      className="w-20 rounded-md border border-zinc-300 px-2 py-1.5 text-sm text-zinc-700"
+                    />
+                  </label>
+                </div>
+                <p className="mt-2 text-xs text-zinc-400">
+                  The logo renders at exactly this size (aspect ratio preserved, no stretching). Default: 150×60 px.
+                  A size much larger than the header may get visually clipped rather than resize the page layout.
+                </p>
               </div>
             </div>
           </div>

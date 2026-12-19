@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
 import { IndianRupee, Wallet, AlertTriangle } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
@@ -35,6 +36,7 @@ interface OverdueRow {
 }
 
 interface TrendPoint {
+  invoiceCount: number;
   period: string;
   billed: number;
   collected: number;
@@ -60,6 +62,114 @@ function formatCurrency(amount: number) {
 function formatDate(value: string) {
   return new Intl.DateTimeFormat("en-IN", { day: "2-digit", month: "short", year: "numeric" }).format(
     new Date(value),
+  );
+}
+
+function BillingTrend({ trend }: { trend: TrendPoint[] }) {
+  const [pinned, setPinned] = useState<TrendPoint | null>(null);
+  const [preview, setPreview] = useState<TrendPoint | null>(null);
+  const [grown, setGrown] = useState(false);
+  const chartRef = useRef<HTMLDivElement | null>(null);
+  const active = preview ?? pinned ?? trend[trend.length - 1];
+
+  const replayGrow = () => {
+    setGrown(false);
+    requestAnimationFrame(() => requestAnimationFrame(() => setGrown(true)));
+  };
+
+  // Re-run on data changes (fresh fetch) and also whenever the chart scrolls back
+  // into view or the tab regains focus — handles client-side navigation back to
+  // this page without a full remount (so the grow-in animation replays each time).
+  useEffect(() => {
+    replayGrow();
+  }, [trend]);
+
+  useEffect(() => {
+    const el = chartRef.current;
+    if (!el) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) replayGrow();
+      },
+      { threshold: 0.2 },
+    );
+    observer.observe(el);
+    const onFocus = () => replayGrow();
+    window.addEventListener("focus", onFocus);
+    document.addEventListener("visibilitychange", onFocus);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("focus", onFocus);
+      document.removeEventListener("visibilitychange", onFocus);
+    };
+  }, []);
+
+  if (!active) return <p className="text-sm text-zinc-500">No billing data available.</p>;
+
+  const peak = Math.max(1, ...trend.map((point) => Math.max(point.billed, point.collected)));
+  const unit = Math.max(1, 10 ** Math.floor(Math.log10(peak / 4)));
+  const step = Math.ceil(peak / (4 * unit)) * unit;
+  const axis = new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    notation: "compact",
+    maximumSignificantDigits: 3,
+  });
+  const month = (period: string) => new Date(period + "-01T00:00:00");
+
+  return (
+    <div ref={chartRef}>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs tabular-nums">
+        <strong>{month(active.period).toLocaleDateString("en-IN", { month: "short", year: "numeric" })}</strong>
+        <span className="flex items-center gap-1">
+          <span className="size-2 rounded-full bg-zinc-400" />
+          Billed <strong>{formatCurrency(active.billed)}</strong>
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="size-2 rounded-full bg-emerald-400" />
+          Collected <strong className="text-emerald-700">{formatCurrency(active.collected)}</strong>
+        </span>
+        <span>Invoices <strong>{active.invoiceCount}</strong></span>
+      </div>
+      <div className="mt-5 mb-7 grid grid-cols-[auto_1fr] gap-x-2 text-[11px] text-zinc-500">
+        <div className="flex h-40 flex-col justify-between text-right leading-none">
+          {[4, 3, 2, 1, 0].map((tick) => (
+            <span key={tick} className="flex h-0 items-center justify-end">{axis.format(tick * step)}</span>
+          ))}
+        </div>
+        <div className="relative flex h-40 border-b border-l border-zinc-300">
+          {[1, 2, 3, 4].map((tick) => (
+            <div key={tick} className="absolute inset-x-0 border-t border-zinc-100" style={{ bottom: `${tick * 25}%` }} />
+          ))}
+          {trend.map((point) => (
+            <button
+              key={point.period}
+              type="button"
+              aria-label={`${point.period}, ${point.invoiceCount} invoices, billed ${formatCurrency(point.billed)}, collected ${formatCurrency(point.collected)}`}
+              aria-pressed={pinned === point}
+              onMouseEnter={() => setPreview(point)}
+              onMouseLeave={() => setPreview(null)}
+              onFocus={() => setPreview(point)}
+              onBlur={() => setPreview(null)}
+              onClick={() => setPinned(pinned === point ? null : point)}
+              className={`relative flex min-w-0 flex-1 cursor-pointer items-end justify-center gap-0.5 sm:gap-1 ${active === point ? "bg-zinc-100/70" : ""}`}
+            >
+              <span
+                className="w-[38%] rounded-t bg-zinc-300 transition-[height] duration-700 ease-out"
+                style={{ height: grown ? `${(point.billed / (4 * step)) * 100}%` : "0%" }}
+              />
+              <span
+                className="w-[38%] rounded-t bg-emerald-400 transition-[height] duration-700 ease-out"
+                style={{ height: grown ? `${(point.collected / (4 * step)) * 100}%` : "0%", transitionDelay: "80ms" }}
+              />
+              <span className={`absolute inset-x-0 top-full mt-1 text-center ${active === point ? "font-semibold text-zinc-900" : ""}`}>
+                {month(point.period).toLocaleDateString("en-US", { month: "short" })}
+              </span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -98,12 +208,15 @@ export default function DashboardPage() {
 
   if (!data) return null;
 
-  const maxTrend = Math.max(1, ...data.trend.map((t) => Math.max(t.billed, t.collected)));
-
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
       <header>
-        <h1 className="text-2xl font-semibold text-zinc-900">Billing overview</h1>
+        <nav aria-label="Breadcrumb" className="flex items-center gap-1.5 text-xs text-zinc-400">
+          <span>Overview</span>
+          <span aria-hidden>→</span>
+          <span className="font-medium text-zinc-600">Dashboard</span>
+        </nav>
+        <h1 className="mt-2 text-2xl font-semibold text-zinc-900">Billing overview</h1>
         <p className="mt-1 text-sm text-zinc-500">
           Billing period <span className="font-medium text-zinc-700">{data.period}</span>
         </p>
@@ -132,7 +245,14 @@ export default function DashboardPage() {
             rowKey={(row) => row.status}
             empty="No invoices for this period yet."
             columns={[
-              { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+              {
+                label: "Status",
+                render: (r) => (
+                  <Link href={`/invoices?status=${r.status}`} className="hover:underline">
+                    <StatusBadge status={r.status} />
+                  </Link>
+                ),
+              },
               { label: "Invoices", render: (r) => r.count },
               { label: "Amount", render: (r) => formatCurrency(r.totalAmount), align: "right" },
             ]}
@@ -140,33 +260,7 @@ export default function DashboardPage() {
         </Card>
 
         <Card title="Billed vs. collected, last 6 periods">
-          <div className="flex h-40 items-end gap-3">
-            {data.trend.map((point) => (
-              <div key={point.period} className="flex flex-1 flex-col items-center gap-1">
-                <div className="flex h-32 w-full items-end gap-1">
-                  <div
-                    className="flex-1 rounded-t bg-zinc-300"
-                    style={{ height: `${(point.billed / maxTrend) * 100}%` }}
-                    title={`Billed ${formatCurrency(point.billed)}`}
-                  />
-                  <div
-                    className="flex-1 rounded-t bg-emerald-400"
-                    style={{ height: `${(point.collected / maxTrend) * 100}%` }}
-                    title={`Collected ${formatCurrency(point.collected)}`}
-                  />
-                </div>
-                <span className="text-xs text-zinc-500">{point.period.slice(5)}</span>
-              </div>
-            ))}
-          </div>
-          <div className="mt-3 flex gap-4 text-xs text-zinc-500">
-            <span className="flex items-center gap-1">
-              <span className="inline-block h-2 w-2 rounded-full bg-zinc-300" /> Billed
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="inline-block h-2 w-2 rounded-full bg-emerald-400" /> Collected
-            </span>
-          </div>
+          <BillingTrend trend={data.trend} />
         </Card>
       </section>
 
