@@ -289,7 +289,6 @@ model BillingAccount {
 
   tenants        Tenant[]
   contacts       TenantContact[]
-  rates          BillingRate[]
   proformas      ProformaInvoice[]
   invoices       Invoice[]
   creditNotes    CreditNote[]
@@ -334,7 +333,6 @@ model Tenant {
   customerCategory CustomerCategory? @relation(fields: [customerCategoryId], references: [id], onDelete: SetNull)
 
   contacts       TenantContact[]
-  rates          BillingRate[]
   subscriptions  Subscription[]
   proformas      ProformaInvoice[]
   proformaSchools ProformaSchool[]
@@ -406,34 +404,37 @@ model BillingPlan {
   createdAt     DateTime     @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt     DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
 
-  rates          BillingRate[]
-  subscriptions  Subscription[]
-  proformas      ProformaInvoice[]
-  billingOptions BillingOption[]
-  engagements    ProductEngagement[]
+  subscriptions     Subscription[]
+  proformas         ProformaInvoice[]
+  billingOptions    BillingOption[]
+  engagements       ProductEngagement[]
+  subscriptionPlans SubscriptionPlan[]
 
   @@map("billing_plans")
 }
 
-model BillingRate {
-  id               String    @id @default(uuid()) @db.Char(36)
-  planId           String    @map("plan_id") @db.Char(36)
-  billingAccountId String?   @map("billing_account_id") @db.Char(36)
-  tenantId         String?   @map("tenant_id") @db.Char(36)
-  ratePerStudent   Decimal   @map("rate_per_student") @db.Decimal(10, 2)
-  effectiveFrom    DateTime  @map("effective_from") @db.Date
-  effectiveTo      DateTime? @map("effective_to") @db.Date
-  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt        DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+model SubscriptionPlan {
+  id                   String       @id @default(uuid()) @db.Char(36)
+  planId               String       @map("plan_id") @db.Char(36)
+  name                 String       @db.VarChar(150)
+  description          String?      @db.Text
+  pricingBasis         String       @default("FIXED_AMOUNT") @map("pricing_basis") @db.VarChar(30)
+  billingCycle         BillingCycle @map("billing_cycle")
+  customIntervalMonths Int?         @map("custom_interval_months")
+  installmentCount     Int?         @map("installment_count")
+  baseRate             Decimal      @map("base_rate") @db.Decimal(14, 2)
+  gstRate              Decimal?     @map("gst_rate") @db.Decimal(5, 2)
+  dueDays              Int          @default(15) @map("due_days")
+  isDefault            Boolean      @default(false) @map("is_default")
+  isActive             Boolean      @default(true) @map("is_active")
+  createdAt            DateTime     @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
 
-  plan           BillingPlan     @relation(fields: [planId], references: [id], onDelete: Restrict)
-  billingAccount BillingAccount? @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
-  tenant         Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  plan        BillingPlan         @relation(fields: [planId], references: [id], onDelete: Cascade)
+  engagements ProductEngagement[]
 
-  @@index([planId, effectiveFrom])
-  @@index([billingAccountId, effectiveFrom])
-  @@index([tenantId, effectiveFrom])
-  @@map("billing_rates")
+  @@index([planId])
+  @@map("subscription_plans")
 }
 
 model Subscription {
@@ -468,7 +469,8 @@ model Subscription {
 
 model SubscriptionCountChange {
   id             String           @id @default(uuid()) @db.Char(36)
-  subscriptionId String           @map("subscription_id") @db.Char(36)
+  engagementId   String?          @map("engagement_id") @db.Char(36)
+  subscriptionId String?          @map("subscription_id") @db.Char(36)
   billingPeriod  String?          @map("billing_period") @db.VarChar(7)
   periodStart    DateTime?        @map("period_start") @db.Date
   appliesTo      CountChangeScope @default(THIS_PERIOD) @map("applies_to")
@@ -482,10 +484,12 @@ model SubscriptionCountChange {
   decisionNote   String?          @map("decision_note") @db.VarChar(500)
   createdAt      DateTime         @default(now()) @map("created_at") @db.DateTime(3)
 
-  subscription Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  engagement ProductEngagement? @relation(fields: [engagementId], references: [id], onDelete: Restrict)
+  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
   changedBy    AdminUser    @relation("CountChangeChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
   decidedBy    AdminUser?   @relation("CountChangeDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
 
+  @@index([engagementId, createdAt])
   @@index([subscriptionId, createdAt])
   @@map("subscription_count_changes")
 }
@@ -493,6 +497,7 @@ model SubscriptionCountChange {
 // ============================================================ PROFORMA INVOICES AND DISCOUNTS
 
 model ProformaInvoice {
+  billingKey            String?        @unique @map("billing_key") @db.VarChar(90)
   id                    String         @id @default(uuid()) @db.Char(36)
   proformaNumber        String         @unique @map("proforma_number") @db.VarChar(40)
   billingAccountId      String         @map("billing_account_id") @db.Char(36)
@@ -512,8 +517,8 @@ model ProformaInvoice {
   estimatedTotal        Decimal        @map("estimated_total") @db.Decimal(12, 2)
   currency              String         @default("INR") @db.VarChar(3)
   watermarkText         String         @default("PROFORMA - NOT A TAX INVOICE") @map("watermark_text") @db.VarChar(100)
+  previousVersionData   Json?          @map("previous_version_data")
   notes                 String?        @db.Text
-  previousVersionData  Json?          @map("previous_version_data")
   pdfFileId             String?        @unique @map("pdf_file_id") @db.Char(36)
   createdById           String         @map("created_by_id") @db.Char(36)
   confirmedById         String?        @map("confirmed_by_id") @db.Char(36)
@@ -571,6 +576,12 @@ model ProformaSchool {
 }
 
 model ProformaItem {
+  engagementId     String?         @map("engagement_id") @db.Char(36)
+  billingKey       String?         @unique @map("billing_key") @db.VarChar(90)
+  taxRate          Decimal?        @map("tax_rate") @db.Decimal(5, 2)
+  sacCode          String?         @map("sac_code") @db.VarChar(10)
+  engagement       ProductEngagement? @relation(fields: [engagementId], references: [id], onDelete: Restrict)
+
   id               String          @id @default(uuid()) @db.Char(36)
   proformaId       String          @map("proforma_id") @db.Char(36)
   proformaSchoolId String?         @map("proforma_school_id") @db.Char(36)
@@ -902,8 +913,9 @@ model AccountCreditEntry {
 
 model Receipt {
   id               String    @id @default(uuid()) @db.Char(36)
-  receiptNumber    String    @unique @map("receipt_number") @db.VarChar(40)
-  billingAccountId String    @map("billing_account_id") @db.Char(36)
+  receiptNumber         String    @unique @map("receipt_number") @db.VarChar(40)
+  originalReceiptNumber String?   @map("original_receipt_number") @db.VarChar(40)
+  billingAccountId      String    @map("billing_account_id") @db.Char(36)
   tenantId         String?   @map("tenant_id") @db.Char(36)
   paymentId        String    @map("payment_id") @db.Char(36)
   activePaymentKey String?   @unique @map("active_payment_key") @db.Char(36)
@@ -1133,8 +1145,9 @@ model ProductEngagement {
   id                   String           @id @default(uuid()) @db.Char(36)
   tenantId             String?          @map("tenant_id") @db.Char(36)
   planId               String           @map("plan_id") @db.Char(36)
+  subscriptionPlanId   String?          @map("subscription_plan_id") @db.Char(36)
   billingOptionId      String?          @map("billing_option_id") @db.Char(36)
-  // Commercial terms — stored per customer agreement
+  // Commercial terms â€” stored per customer agreement
   pricingBasis         String           @default("FIXED_AMOUNT") @map("pricing_basis") @db.VarChar(50)
   unitDescription      String?          @map("unit_description") @db.VarChar(100)
   chargeType           ChargeType       @default(ONE_TIME) @map("charge_type")
@@ -1152,14 +1165,18 @@ model ProductEngagement {
   createdAt            DateTime         @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt            DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
 
-  tenant        Tenant?               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  plan          BillingPlan           @relation(fields: [planId], references: [id], onDelete: Restrict)
-  billingOption BillingOption?        @relation(fields: [billingOptionId], references: [id], onDelete: Restrict)
-  installments  InstallmentSchedule[]
-  proformas     ProformaInvoice[]
+  tenant           Tenant?               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  plan             BillingPlan           @relation(fields: [planId], references: [id], onDelete: Restrict)
+  subscriptionPlan SubscriptionPlan?     @relation(fields: [subscriptionPlanId], references: [id], onDelete: SetNull)
+  billingOption    BillingOption?        @relation(fields: [billingOptionId], references: [id], onDelete: Restrict)
+  countChanges     SubscriptionCountChange[]
+  proformaItems    ProformaItem[]
+  installments     InstallmentSchedule[]
+  proformas        ProformaInvoice[]
 
   @@index([tenantId])
   @@index([planId])
+  @@index([subscriptionPlanId])
   @@index([billingOptionId])
   @@map("product_engagements")
 }
@@ -1184,3 +1201,4 @@ model InstallmentSchedule {
   @@index([engagementId])
   @@map("installment_schedules")
 }
+

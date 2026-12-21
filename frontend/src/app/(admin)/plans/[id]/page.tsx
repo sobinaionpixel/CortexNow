@@ -15,24 +15,8 @@ interface PlanDetail {
   categoryLabel: string | null;
   sacCode: string | null;
   isActive: boolean;
-  billingOptions: BillingOption[];
   engagementCount?: number;
   subscriptionCount?: number;
-}
-
-interface BillingOption {
-  id: string;
-  chargeType: "ONE_TIME" | "INSTALLMENT" | "RECURRING" | "CUSTOM";
-  installmentCount: number | null;
-  installmentFrequency: string | null;
-  installmentIntervalMonths: number | null;
-  billingCycle: string | null;
-  subscriptionDurationMonths: number | null;
-  customIntervalMonths: number | null;
-  rate: number | null;
-  gstRate: number | null;
-  isActive: boolean;
-  notes: string | null;
 }
 
 const GROUP_LABELS: Record<string, string> = {
@@ -40,18 +24,6 @@ const GROUP_LABELS: Record<string, string> = {
   SERVICE: "Service",
   RECURRING_OFFERING: "Recurring offering",
 };
-
-const CYCLES = [
-  { value: "MONTHLY", label: "Monthly" },
-  { value: "QUARTERLY", label: "Quarterly" },
-  { value: "HALF_YEARLY", label: "Half-yearly" },
-  { value: "ANNUAL", label: "Annual" },
-  { value: "CUSTOM", label: "Custom interval" },
-];
-
-function formatCurrency(amount: number) {
-  return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 2 }).format(amount);
-}
 
 export default function PlanDetailPage() {
   const { id } = useParams<{ id: string }>();
@@ -71,21 +43,6 @@ export default function PlanDetailPage() {
   const [editError, setEditError] = useState<string | null>(null);
   const [editSaving, setEditSaving] = useState(false);
 
-  const [options, setOptions] = useState<BillingOption[]>([]);
-  const [showOptForm, setShowOptForm] = useState(false);
-  const [optChargeType, setOptChargeType] = useState<"ONE_TIME" | "INSTALLMENT" | "RECURRING" | "CUSTOM">("ONE_TIME");
-  const [optInstallmentCount, setOptInstallmentCount] = useState("3");
-  const [optInstallmentFreq, setOptInstallmentFreq] = useState("MONTHLY");
-  const [optInstallmentInterval, setOptInstallmentInterval] = useState("1");
-  const [optBillingCycle, setOptBillingCycle] = useState("MONTHLY");
-  const [optDurationMonths, setOptDurationMonths] = useState("");
-  const [optCustomInterval, setOptCustomInterval] = useState("1");
-  const [optRate, setOptRate] = useState("");
-  const [optGstRate, setOptGstRate] = useState("");
-  const [optNotes, setOptNotes] = useState("");
-  const [optError, setOptError] = useState<string | null>(null);
-  const [optSaving, setOptSaving] = useState(false);
-
   const load = useCallback(() => {
     apiFetch<PlanDetail>(`/plans/${id}`)
       .then((p) => {
@@ -104,16 +61,9 @@ export default function PlanDetailPage() {
       });
   }, [id, router]);
 
-  const loadOptions = useCallback(() => {
-    apiFetch<BillingOption[]>(`/plans/${id}/billing-options`)
-      .then(setOptions)
-      .catch(() => {});
-  }, [id]);
-
   useEffect(() => {
     load();
-    loadOptions();
-  }, [load, loadOptions]);
+  }, [load]);
 
   async function handleSave(e: FormEvent) {
     e.preventDefault();
@@ -140,56 +90,6 @@ export default function PlanDetailPage() {
       setEditError(err instanceof ApiError ? err.message : "Could not save.");
     } finally {
       setEditSaving(false);
-    }
-  }
-
-  async function handleAddOption(e: FormEvent) {
-    e.preventDefault();
-    setOptError(null);
-    setOptSaving(true);
-    try {
-      await apiFetch(`/plans/${id}/billing-options`, {
-        method: "POST",
-        body: JSON.stringify({
-          chargeType: optChargeType,
-          installmentCount: optChargeType === "INSTALLMENT" ? Number(optInstallmentCount) : undefined,
-          installmentFrequency: optChargeType === "INSTALLMENT" ? optInstallmentFreq : undefined,
-          installmentIntervalMonths: optChargeType === "INSTALLMENT" && optInstallmentFreq === "CUSTOM" ? Number(optInstallmentInterval) : undefined,
-          billingCycle: optChargeType === "RECURRING" ? optBillingCycle : undefined,
-          subscriptionDurationMonths: optChargeType === "RECURRING" && optDurationMonths ? Number(optDurationMonths) : undefined,
-          customIntervalMonths: optChargeType === "RECURRING" && optBillingCycle === "CUSTOM" ? Number(optCustomInterval) : undefined,
-          rate: optRate ? Number(optRate) : undefined,
-          gstRate: optGstRate ? Number(optGstRate) : undefined,
-          notes: optNotes || undefined,
-        }),
-      });
-      setShowOptForm(false);
-      setOptRate(""); setOptGstRate(""); setOptNotes(""); setOptInstallmentCount("3");
-      loadOptions();
-    } catch (err) {
-      setOptError(err instanceof ApiError ? err.message : "Could not save billing option.");
-    } finally {
-      setOptSaving(false);
-    }
-  }
-
-  async function handleToggleOption(opt: BillingOption) {
-    try {
-      await apiFetch(`/plans/${id}/billing-options/${opt.id}`, {
-        method: "PATCH",
-        body: JSON.stringify({ isActive: !opt.isActive }),
-      });
-      loadOptions();
-    } catch { /* ignore */ }
-  }
-
-  async function handleDeleteOption(opt: BillingOption) {
-    if (!confirm("Delete this billing option?")) return;
-    try {
-      await apiFetch(`/plans/${id}/billing-options/${opt.id}`, { method: "DELETE" });
-      loadOptions();
-    } catch (err) {
-      alert(err instanceof ApiError ? err.message : "Could not delete.");
     }
   }
 
@@ -277,161 +177,6 @@ export default function PlanDetailPage() {
         </Card>
       </section>
 
-      <section className="mt-8">
-        <div className="flex items-center justify-between">
-          <h2 className="text-lg font-semibold text-zinc-900">Billing options ({options.length})</h2>
-          <button
-            onClick={() => setShowOptForm((v) => !v)}
-            className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm font-medium text-zinc-700 hover:bg-zinc-50"
-          >
-            {showOptForm ? "Cancel" : "Add option"}
-          </button>
-        </div>
-        <p className="mt-1 text-sm text-zinc-500">
-          Reusable payment templates for this item — these pre-fill the billing agreement form when setting up a customer.
-        </p>
-
-        {showOptForm && (
-          <div className="mt-4">
-            <Card title="New billing option">
-              <form onSubmit={handleAddOption} className="space-y-4">
-                {optError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{optError}</p>}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-                  <label className="block text-sm">
-                    <span className="text-zinc-600">Payment type *</span>
-                    <select
-                      value={optChargeType}
-                      onChange={(e) => setOptChargeType(e.target.value as "ONE_TIME" | "INSTALLMENT" | "RECURRING" | "CUSTOM")}
-                      className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm"
-                    >
-                      <option value="ONE_TIME">One-time payment</option>
-                      <option value="INSTALLMENT">Installment plan</option>
-                      <option value="RECURRING">Recurring / subscription</option>
-                      <option value="CUSTOM">Custom payment</option>
-                    </select>
-                  </label>
-
-                  {optChargeType === "INSTALLMENT" && (
-                    <>
-                      <label className="block text-sm">
-                        <span className="text-zinc-600">Number of installments *</span>
-                        <input type="number" min={2} max={120} value={optInstallmentCount} onChange={(e) => setOptInstallmentCount(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
-                      </label>
-                      <label className="block text-sm">
-                        <span className="text-zinc-600">Installment frequency</span>
-                        <select value={optInstallmentFreq} onChange={(e) => setOptInstallmentFreq(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
-                          {CYCLES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                        </select>
-                      </label>
-                      {optInstallmentFreq === "CUSTOM" && (
-                        <label className="block text-sm">
-                          <span className="text-zinc-600">Interval (months)</span>
-                          <input type="number" min={1} value={optInstallmentInterval} onChange={(e) => setOptInstallmentInterval(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
-                        </label>
-                      )}
-                    </>
-                  )}
-
-                  {optChargeType === "RECURRING" && (
-                    <>
-                      <label className="block text-sm">
-                        <span className="text-zinc-600">Billing frequency *</span>
-                        <select value={optBillingCycle} onChange={(e) => setOptBillingCycle(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
-                          {CYCLES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
-                        </select>
-                      </label>
-                      {optBillingCycle === "CUSTOM" && (
-                        <label className="block text-sm">
-                          <span className="text-zinc-600">Custom interval (months)</span>
-                          <input type="number" min={1} value={optCustomInterval} onChange={(e) => setOptCustomInterval(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
-                        </label>
-                      )}
-                      <label className="block text-sm">
-                        <span className="text-zinc-600">Duration (months, blank = open-ended)</span>
-                        <input type="number" min={1} value={optDurationMonths} onChange={(e) => setOptDurationMonths(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
-                      </label>
-                    </>
-                  )}
-
-                  <label className="block text-sm">
-                    <span className="text-zinc-600">Suggested rate (INR, optional)</span>
-                    <input type="number" min={0} step="0.01" value={optRate} onChange={(e) => setOptRate(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
-                  </label>
-                  <label className="block text-sm">
-                    <span className="text-zinc-600">GST rate (%)</span>
-                    <input type="number" min={0} max={100} step="0.01" value={optGstRate} onChange={(e) => setOptGstRate(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
-                  </label>
-                </div>
-                <label className="block text-sm">
-                  <span className="text-zinc-600">Notes</span>
-                  <input value={optNotes} onChange={(e) => setOptNotes(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
-                </label>
-                <button type="submit" disabled={optSaving} className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50">
-                  {optSaving ? "Saving..." : "Add billing option"}
-                </button>
-              </form>
-            </Card>
-          </div>
-        )}
-
-        <div className="mt-4 space-y-3">
-          {options.length === 0 && !showOptForm && (
-            <p className="text-sm text-zinc-400">No billing options configured yet. Add one above to create a reusable payment template.</p>
-          )}
-          {options.map((opt) => (
-            <div key={opt.id} className={`rounded-lg border px-4 py-3 ${opt.isActive ? "border-zinc-200 bg-white" : "border-zinc-100 bg-zinc-50 opacity-60"}`}>
-              <div className="flex items-start justify-between gap-4">
-                <div>
-                  <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${
-                    opt.chargeType === "ONE_TIME" ? "bg-blue-50 text-blue-700" :
-                    opt.chargeType === "INSTALLMENT" ? "bg-amber-50 text-amber-700" :
-                    opt.chargeType === "CUSTOM" ? "bg-purple-50 text-purple-700" :
-                    "bg-emerald-50 text-emerald-700"
-                  }`}>
-                    {opt.chargeType === "ONE_TIME" ? "One-time" : opt.chargeType === "INSTALLMENT" ? "Installment" : opt.chargeType === "CUSTOM" ? "Custom" : "Recurring"}
-                  </span>
-                  <p className="mt-1 text-sm text-zinc-700">
-                    {opt.chargeType === "INSTALLMENT" && opt.installmentCount && (
-                      <>{opt.installmentCount} installments
-                        {opt.installmentFrequency ? ` · ${CYCLES.find(c => c.value === opt.installmentFrequency)?.label ?? opt.installmentFrequency}` : ""}
-                      </>
-                    )}
-                    {opt.chargeType === "RECURRING" && (
-                      <>{CYCLES.find(c => c.value === opt.billingCycle)?.label ?? opt.billingCycle ?? "—"}
-                        {opt.subscriptionDurationMonths ? ` · ${opt.subscriptionDurationMonths} months` : " · Open-ended"}
-                      </>
-                    )}
-                    {opt.chargeType === "ONE_TIME" && "Single payment"}
-                    {opt.chargeType === "CUSTOM" && "Custom schedule"}
-                  </p>
-                  {(opt.rate != null || opt.gstRate != null) && (
-                    <p className="mt-0.5 text-xs text-zinc-500">
-                      {opt.rate != null ? `Rate: ${formatCurrency(opt.rate)}` : ""}
-                      {opt.rate != null && opt.gstRate != null ? " · " : ""}
-                      {opt.gstRate != null ? `GST: ${opt.gstRate}%` : ""}
-                    </p>
-                  )}
-                  {opt.notes && <p className="mt-0.5 text-xs text-zinc-400">{opt.notes}</p>}
-                </div>
-                <div className="flex items-center gap-2 shrink-0">
-                  <button
-                    onClick={() => handleToggleOption(opt)}
-                    className="rounded-md border border-zinc-200 px-2.5 py-1 text-xs font-medium text-zinc-600 hover:bg-zinc-50"
-                  >
-                    {opt.isActive ? "Deactivate" : "Activate"}
-                  </button>
-                  <button
-                    onClick={() => handleDeleteOption(opt)}
-                    className="rounded-md border border-red-100 px-2.5 py-1 text-xs font-medium text-red-600 hover:bg-red-50"
-                  >
-                    Delete
-                  </button>
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }

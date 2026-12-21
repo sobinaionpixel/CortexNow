@@ -71,7 +71,7 @@ export class SubscriptionsService {
     if (!plan.isActive) {
       throw new BadRequestException('This billing plan is inactive and cannot be used for new subscriptions.');
     }
-    if ((plan as any).catalogGroup !== 'RECURRING_OFFERING') {
+    if (plan.catalogGroup !== 'RECURRING_OFFERING') {
       throw new BadRequestException('Only Recurring Offering plans can be used for school subscriptions.');
     }
 
@@ -82,9 +82,10 @@ export class SubscriptionsService {
       throw new BadRequestException('This school already has an active subscription.');
     }
 
-    const ratePerStudent = input.ratePerStudent
-      ? positiveMoney(input.ratePerStudent, 'Rate per user')
-      : await this.prefillRate(plan, tenant, agreementStart);
+    if (!input.ratePerStudent || Number(input.ratePerStudent) <= 0) {
+      throw new BadRequestException('Rate per user is required and must be greater than zero.');
+    }
+    const ratePerStudent = positiveMoney(input.ratePerStudent, 'Rate per user');
 
     const subscription = await this.prisma.subscription
       .create({
@@ -96,8 +97,8 @@ export class SubscriptionsService {
         agreementReference: input.agreementReference?.trim() || null,
         agreementStart,
         agreementEnd,
-        billingCycle: input.billingCycle ?? plan.billingCycle,
-        customIntervalMonths: input.customIntervalMonths ?? plan.customIntervalMonths,
+        billingCycle: input.billingCycle ?? 'MONTHLY',
+        customIntervalMonths: input.customIntervalMonths ?? null,
         agreedStudentCount: input.agreedStudentCount,
         currentStudentCount: input.agreedStudentCount,
         ratePerStudent,
@@ -124,30 +125,25 @@ export class SubscriptionsService {
     return this.getById(subscription.id);
   }
 
-  /** Rate history for this school, its billing account or the plan, in that order. */
-  private async prefillRate(
-    plan: { id: string; defaultRate: unknown },
-    tenant: { id: string; billingAccountId: string },
-    on: Date,
-  ): Promise<number> {
-    const scopes = [
-      { tenantId: tenant.id },
-      { tenantId: null, billingAccountId: tenant.billingAccountId },
-      { tenantId: null, billingAccountId: null },
-    ];
-    for (const scope of scopes) {
-      const rate = await this.prisma.billingRate.findFirst({
-        where: {
-          planId: plan.id,
-          ...scope,
-          effectiveFrom: { lte: on },
-          OR: [{ effectiveTo: null }, { effectiveTo: { gte: on } }],
+  // Only recurring per-unit agreements bill from a changeable user count.
+  private async countEngagements(id?: string) {
+    const rows = await this.prisma.productEngagement.findMany({
+      where: { id, tenantId: { not: null }, chargeType: 'RECURRING', pricingBasis: 'PER_UNIT' },
+      include: {
+        tenant: true, plan: true,
+        countChanges: {
+          orderBy: { createdAt: id ? 'desc' : 'asc' },
+          take: id ? undefined : 1,
+          include: { changedBy: true, decidedBy: true },
         },
-        orderBy: { effectiveFrom: 'desc' },
-      });
-      if (rate) return Number(rate.ratePerStudent);
-    }
-    return Number(plan.defaultRate);
+      },
+    });
+    return rows.map((e) => ({
+      ...e, tenant: e.tenant!, tenantId: e.tenantId!,
+      agreedStudentCount: e.countChanges.at(-1)?.previousCount ?? e.quantity,
+      currentStudentCount: e.quantity, ratePerStudent: e.agreedRate,
+      agreementStart: e.startDate, agreementEnd: e.endDate,
+    }));
   }
 
   async list() {
@@ -156,7 +152,7 @@ export class SubscriptionsService {
       orderBy: { tenant: { name: 'asc' } },
     });
 
-    return subscriptions.map((sub) => ({
+    return [...subscriptions, ...await this.countEngagements()].map((sub) => ({
       id: sub.id,
       tenantId: sub.tenantId,
       schoolName: sub.tenant.name,
@@ -174,14 +170,15 @@ export class SubscriptionsService {
   }
 
   async getById(id: string) {
-    const sub = await this.prisma.subscription.findUnique({
+    const legacy = await this.prisma.subscription.findUnique({
       where: { id },
       include: {
         tenant: true,
         plan: true,
-        countChanges: { include: { changedBy: true }, orderBy: { createdAt: 'desc' } },
+        countChanges: { include: { changedBy: true, decidedBy: true }, orderBy: { createdAt: 'desc' } },
       },
     });
+    const sub = legacy ?? (await this.countEngagements(id))[0];
     if (!sub) throw new NotFoundException('Subscription not found.');
 
     return {
@@ -208,6 +205,8 @@ export class SubscriptionsService {
         billingPeriod: c.billingPeriod,
         status: c.status,
         changedBy: c.changedBy.name,
+        decidedBy: c.decidedBy?.name ?? null,
+        decidedAt: c.decidedAt,
         createdAt: c.createdAt,
       })),
     };
@@ -222,7 +221,8 @@ export class SubscriptionsService {
       throw new BadRequestException('A reason is required for every count change.');
     }
 
-    const subscription = await this.prisma.subscription.findUnique({ where: { id: subscriptionId } });
+    const legacy = await this.prisma.subscription.findUnique({ where: { id: subscriptionId } });
+    const subscription = legacy ?? (await this.countEngagements(subscriptionId))[0];
     if (!subscription) throw new NotFoundException('Subscription not found.');
 
     if (subscription.status !== 'ACTIVE') {
@@ -240,7 +240,7 @@ export class SubscriptionsService {
 
     const change = await this.prisma.subscriptionCountChange.create({
       data: {
-        subscriptionId,
+        ...(legacy ? { subscriptionId } : { engagementId: subscriptionId }),
         billingPeriod,
         appliesTo,
         previousCount: subscription.currentStudentCount,
@@ -283,14 +283,22 @@ export class SubscriptionsService {
 
       // A one-period change is read when that period is billed; it must not alter the ongoing count.
       if (decision === 'APPROVED' && change.appliesTo === 'ONGOING') {
-        await tx.subscription.update({
-          where: { id: change.subscriptionId },
-          data: { currentStudentCount: change.newCount },
-        });
+        const updated = change.engagementId
+          ? await tx.productEngagement.updateMany({
+              where: { id: change.engagementId, status: 'ACTIVE', quantity: change.previousCount },
+              data: { quantity: change.newCount },
+            })
+          : await tx.subscription.updateMany({
+              where: { id: change.subscriptionId!, status: 'ACTIVE', currentStudentCount: change.previousCount },
+              data: { currentStudentCount: change.newCount },
+            });
+        if (!updated.count) throw new BadRequestException('Subscription or count changed. Refresh and review the request.');
       }
     });
 
-    const subscription = await this.prisma.subscription.findUnique({ where: { id: change.subscriptionId } });
+    const subscription = change.engagementId
+      ? await this.prisma.productEngagement.findUnique({ where: { id: change.engagementId } })
+      : await this.prisma.subscription.findUnique({ where: { id: change.subscriptionId! } });
     await this.auditLog.record({
       actorId: decidedById,
       action: decision === 'APPROVED' ? 'STUDENT_COUNT_CHANGED' : 'STUDENT_COUNT_CHANGE_REJECTED',
@@ -307,22 +315,26 @@ export class SubscriptionsService {
 
   async listCountChanges() {
     const changes = await this.prisma.subscriptionCountChange.findMany({
-      include: { subscription: { include: { tenant: true, plan: true } }, changedBy: true, decidedBy: true },
+      include: {
+        subscription: { include: { tenant: true, plan: true } },
+        engagement: { include: { tenant: true, plan: true } },
+        changedBy: true, decidedBy: true,
+      },
       orderBy: { createdAt: 'desc' },
     });
 
     return changes.map((c) => ({
       id: c.id,
-      subscriptionId: c.subscriptionId,
-      schoolName: c.subscription.tenant.name,
-      schoolCode: c.subscription.tenant.code,
-      planName: c.subscription.plan.name,
+      subscriptionId: c.subscriptionId ?? c.engagementId,
+      schoolName: c.subscription?.tenant.name ?? c.engagement?.tenant?.name,
+      schoolCode: c.subscription?.tenant.code ?? c.engagement?.tenant?.code,
+      planName: c.subscription?.plan.name ?? c.engagement?.plan.name,
       previousCount: c.previousCount,
       newCount: c.newCount,
       difference: c.newCount - c.previousCount,
-      ratePerStudent: c.subscription.ratePerStudent,
-      previousAmount: c.previousCount * Number(c.subscription.ratePerStudent),
-      newAmount: c.newCount * Number(c.subscription.ratePerStudent),
+      ratePerStudent: c.subscription?.ratePerStudent ?? c.engagement?.agreedRate,
+      previousAmount: c.previousCount * Number(c.subscription?.ratePerStudent ?? c.engagement?.agreedRate),
+      newAmount: c.newCount * Number(c.subscription?.ratePerStudent ?? c.engagement?.agreedRate),
       reason: c.reason,
       appliesTo: c.appliesTo,
       billingPeriod: c.billingPeriod,

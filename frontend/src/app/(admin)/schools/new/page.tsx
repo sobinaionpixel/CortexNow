@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { apiFetch } from "@/lib/api";
 import { SchoolForm, type SchoolFormData, type CategoryOption, EMPTY_SCHOOL } from "@/components/schools/SchoolForm";
+import { toast } from "@/components/ui/Toast";
 export default function NewSchoolPage() {
   const router = useRouter();
   const [categories, setCategories] = useState<CategoryOption[] | null>(null);
@@ -19,6 +20,7 @@ export default function NewSchoolPage() {
       method: "POST",
       body: JSON.stringify(data),
     });
+    toast.success("Customer created successfully.");
     router.replace(`/schools/${school.id}`);
   }
 

@@ -5,11 +5,13 @@ import { useParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Pencil, X, Check } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
+import { notifyEngagementUpdate } from "@/lib/use-engagement-data";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
+import { DataTable } from "@/components/ui/DataTable";
 
 interface ProformaItem {
+  taxRate?: number | null;
   id: string;
   itemType: string;
   description: string;
@@ -32,6 +34,8 @@ interface PreviousVersion {
 }
 
 interface ProformaDetail {
+  updatesEngagement: boolean;
+  discountPercent: number | null;
   id: string;
   proformaNumber: string;
   schoolName: string;
@@ -60,6 +64,10 @@ function formatCurrency(amount: number) {
   return new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(amount);
 }
 
+function round2(n: number) {
+  return Math.round((n + Number.EPSILON) * 100) / 100;
+}
+
 function revStatusBadge(proformaStatus: string, isMostRecent: boolean) {
   if (!isMostRecent) return { label: "Superseded", cls: "bg-zinc-100 text-zinc-500" };
   if (proformaStatus === "CONFIRMED") return { label: "Pending Confirmation", cls: "bg-amber-50 text-amber-700 border border-amber-200" };
@@ -67,23 +75,21 @@ function revStatusBadge(proformaStatus: string, isMostRecent: boolean) {
   return { label: "Superseded", cls: "bg-zinc-100 text-zinc-500" };
 }
 
-function round2(n: number) {
-  return Math.round((n + Number.EPSILON) * 100) / 100;
-}
-
 export default function ProformaDetailPage() {
   const { id } = useParams<{ id: string }>();
+  return <ProformaDetail key={id} id={id} />;
+}
+
+function ProformaDetail({ id }: { id: string }) {
   const router = useRouter();
   const [proforma, setProforma] = useState<ProformaDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [taxReviewed, setTaxReviewed] = useState(false);
-  const filter = useDataTableFilter();
 
   // History accordion — only one open at a time, always closed on page load
   const [expandedRevision, setExpandedRevision] = useState<number | null>(null);
-  useEffect(() => { setExpandedRevision(null); }, [id]);
   function toggleRevision(idx: number) {
     setExpandedRevision((prev) => (prev === idx ? null : idx));
   }
@@ -125,13 +131,13 @@ export default function ProformaDetailPage() {
     setEditError(null);
   }
 
-  function updateEditItem(itemId: string, field: keyof Omit<EditItem, "id" | "itemType">, value: string) {
+  function updateEditItem(itemId: string, field: "quantity" | "unitPrice", value: string) {
     setEditItems((prev) =>
       prev.map((it) => {
         if (it.id !== itemId) return it;
         const updated = { ...it, [field]: value };
-        // Auto-sync description for subscription items when qty or unitPrice changes
-        if (it.itemType === "SUBSCRIPTION" && (field === "quantity" || field === "unitPrice")) {
+        // Auto-sync description for SUBSCRIPTION items
+        if (it.itemType === "SUBSCRIPTION") {
           const qty = field === "quantity" ? value : it.quantity;
           const up = field === "unitPrice" ? value : it.unitPrice;
           const qtyNum = parseFloat(String(qty)) || 0;
@@ -153,11 +159,27 @@ export default function ProformaDetailPage() {
         .filter((i) => i.itemType !== "DISCOUNT" && i.itemType !== "TAX")
         .reduce((s, i) => s + round2((parseFloat(i.quantity) || 0) * (parseFloat(i.unitPrice) || 0)), 0),
     );
-    const discountAmount = proforma.discountAmount;
+    const discountAmount = proforma.discountPercent == null
+      ? Number(proforma.discountAmount)
+      : round2(grossAmount * proforma.discountPercent / 100);
     const taxableAmount = round2(Math.max(0, grossAmount - discountAmount));
     const origTaxable = proforma.taxableAmount;
     const gstRate = origTaxable > 0 ? round2((proforma.taxAmount / origTaxable) * 100) : 0;
-    const taxAmount = round2((taxableAmount * gstRate) / 100);
+    let taxAmount = round2((taxableAmount * gstRate) / 100);
+    if (grossAmount > 0 && proforma.items.some(row => row.taxRate != null)) {
+      let subtotal = 0;
+      let allocated = 0;
+      taxAmount = round2(editItems.reduce((total, row) => {
+        const rate = proforma.items.find(item => item.id === row.id)?.taxRate;
+        if (rate == null) return total;
+        const amount = round2((parseFloat(row.quantity) || 0) * (parseFloat(row.unitPrice) || 0));
+        subtotal = round2(subtotal + amount);
+        const cumulative = round2(discountAmount * subtotal / grossAmount);
+        const share = round2(cumulative - allocated);
+        allocated = cumulative;
+        return total + round2((amount - share) * Number(rate) / 100);
+      }, 0));
+    }
     const estimatedTotal = round2(taxableAmount + taxAmount);
     return { grossAmount, discountAmount, taxableAmount, taxAmount, estimatedTotal };
   }, [editItems, editing, proforma]);
@@ -172,19 +194,19 @@ export default function ProformaDetailPage() {
     setEditError(null);
     try {
       const items = editItems
-        .filter((i) => i.itemType !== "TAX")
+        .filter((i) => i.itemType !== "TAX" && i.itemType !== "DISCOUNT")
         .map((i) => ({
           id: i.id,
           description: i.description.trim(),
           quantity: parseFloat(i.quantity) || 0,
           unitPrice: parseFloat(i.unitPrice) || 0,
         }));
-
       const updated = await apiFetch<ProformaDetail>(`/proformas/${id}/edit`, {
         method: "PATCH",
         body: JSON.stringify({ items, reason: editReason.trim() }),
       });
       setProforma(updated);
+      if (updated.updatesEngagement) notifyEngagementUpdate();
       setEditing(false);
     } catch (err) {
       setEditError(err instanceof ApiError ? err.message : "Could not save changes.");
@@ -250,7 +272,11 @@ export default function ProformaDetailPage() {
             )}
             <StatusBadge status={proforma.status} />
             {canEdit && !editing && (
-              <button onClick={startEdit} className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700" title="Edit details">
+              <button
+                onClick={startEdit}
+                className="inline-flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700"
+                title="Edit details"
+              >
                 <Pencil className="h-4 w-4" />
               </button>
             )}
@@ -301,22 +327,15 @@ export default function ProformaDetailPage() {
         </p>
       )}
 
-      <div className="mt-6">
-        <DataTableToolbar
-          rows={proforma.items}
-          filter={filter}
-          dateFilter={false}
-          columns={[
-            { label: "Description", render: (r) => r.description },
-          ]}
-        />
-      </div>
-
       <section className="mt-6">
         <Card title="Line items">
           {editing ? (
             <div>
-              {/* Header */}
+              {proforma.updatesEngagement && (
+                <p className="mb-3 text-sm text-zinc-600">
+                  Saving a change to quantity or unit price updates both values on the linked subscription.
+                </p>
+              )}
               <div className="grid grid-cols-[1fr_90px_110px_110px] gap-3 border-b border-zinc-100 pb-2 text-xs font-medium text-zinc-500">
                 <span>Description</span>
                 <span className="text-right">Qty</span>
@@ -328,33 +347,35 @@ export default function ProformaDetailPage() {
                 const up = parseFloat(item.unitPrice) || 0;
                 const amt = round2(qty * up);
                 const isTax = item.itemType === "TAX";
+                const isDiscount = item.itemType === "DISCOUNT";
+                const calculated = isTax ? liveCalc?.taxAmount : isDiscount && liveCalc ? -liveCalc.discountAmount : undefined;
                 return (
                   <div key={item.id} className="grid grid-cols-[1fr_90px_110px_110px] items-center gap-3 border-b border-zinc-50 py-2">
-                    <input
-                      value={item.description}
-                      onChange={(e) => updateEditItem(item.id, "description", e.target.value)}
-                      disabled={isTax}
-                      className="w-full rounded-md border border-zinc-300 px-2 py-1.5 text-sm focus:border-zinc-500 focus:outline-none disabled:bg-zinc-50 disabled:text-zinc-400"
-                    />
+                    {/* Description: read-only display */}
+                    <span className="truncate text-sm text-zinc-700">
+                      {proforma.updatesEngagement && item.itemType === "CATALOG_ITEM"
+                        ? item.description.replace(/ × \d+$/, "") + (qty > 1 ? ` × ${qty}` : "")
+                        : item.description}
+                    </span>
                     <input
                       type="number"
                       value={item.quantity}
                       onChange={(e) => updateEditItem(item.id, "quantity", e.target.value)}
-                      disabled={isTax}
+                      disabled={isTax || isDiscount}
                       className="w-full rounded-md border border-zinc-300 px-2 py-1.5 text-right text-sm focus:border-zinc-500 focus:outline-none disabled:bg-zinc-50 disabled:text-zinc-400"
                       min="1"
                     />
                     <input
                       type="number"
-                      value={item.unitPrice}
+                      value={calculated ?? item.unitPrice}
                       onChange={(e) => updateEditItem(item.id, "unitPrice", e.target.value)}
-                      disabled={isTax}
+                      disabled={isTax || isDiscount}
                       className="w-full rounded-md border border-zinc-300 px-2 py-1.5 text-right text-sm focus:border-zinc-500 focus:outline-none disabled:bg-zinc-50 disabled:text-zinc-400"
                       min="0"
                       step="0.01"
                     />
                     <span className="text-right text-sm font-medium text-zinc-800">
-                      {isTax ? formatCurrency(liveCalc?.taxAmount ?? up) : formatCurrency(amt)}
+                      {formatCurrency(calculated ?? amt)}
                     </span>
                   </div>
                 );
@@ -378,7 +399,6 @@ export default function ProformaDetailPage() {
               rows={proforma.items}
               rowKey={(row) => row.id}
               empty="No items."
-              filter={filter}
               columns={[
                 { label: "Description", render: (r) => r.description },
                 { label: "Qty", render: (r) => r.quantity, align: "right" },
@@ -406,7 +426,6 @@ export default function ProformaDetailPage() {
             </div>
           </div>
         </Card>
-        <DataTablePagination filter={filter} />
       </section>
 
       {/* Revision History */}
@@ -417,15 +436,14 @@ export default function ProformaDetailPage() {
             {proforma.previousVersionData.map((rev, idx) => {
               const history = proforma.previousVersionData!;
               const total = history.length;
-              // Version numbering: oldest = 1, most-recent prev = total
               const versionNum = total - idx;
               const expanded = expandedRevision === idx;
-              // "Next" version items & total (what this was replaced by)
+
+              // Next version items & total (what this was replaced by)
               const nextItems: { itemType: string; quantity: number; unitPrice: number; amount: number }[] =
                 idx === 0 ? proforma.items : history[idx - 1].items;
               const nextTotal = idx === 0 ? proforma.estimatedTotal : history[idx - 1].estimatedTotal;
 
-              // Change summary values
               const prevSub = rev.items.find((i) => i.itemType === "SUBSCRIPTION");
               const nextSub = nextItems.find((i) => i.itemType === "SUBSCRIPTION");
               const countDiff = prevSub && nextSub ? nextSub.quantity - prevSub.quantity : null;
@@ -445,7 +463,7 @@ export default function ProformaDetailPage() {
                     onClick={() => toggleRevision(idx)}
                     className="flex w-full items-center gap-3 px-5 py-4 text-left hover:bg-zinc-50"
                   >
-                    <span className="text-zinc-400 text-xs w-3 shrink-0">{expanded ? "▼" : "▶"}</span>
+                    <span className="w-3 shrink-0 text-xs text-zinc-400">{expanded ? "▼" : "▶"}</span>
 
                     {/* Version badge */}
                     <span className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs font-bold ${
@@ -454,38 +472,34 @@ export default function ProformaDetailPage() {
                       {versionNum}
                     </span>
 
-                    {/* Label */}
-                    <span className="text-sm font-semibold text-zinc-800 shrink-0">
+                    <span className="shrink-0 text-sm font-semibold text-zinc-800">
                       Version {versionNum} – {rev.proformaNumber}
                     </span>
 
-                    {/* Amount */}
-                    <span className="text-sm font-medium text-zinc-700 shrink-0">{formatCurrency(rev.estimatedTotal)}</span>
+                    <span className="shrink-0 text-sm font-medium text-zinc-700">{formatCurrency(rev.estimatedTotal)}</span>
 
-                    {/* Reason */}
-                    {rev.reason && (
-                      <span className="min-w-0 flex-1 truncate text-xs text-zinc-500">
-                        Reason: {rev.reason}
-                      </span>
+                    {rev.reason ? (
+                      <span className="min-w-0 flex-1 truncate text-xs text-zinc-500">Reason: {rev.reason}</span>
+                    ) : (
+                      <span className="flex-1" />
                     )}
-                    {!rev.reason && <span className="flex-1" />}
 
-                    {/* By */}
                     {rev.editedBy && (
                       <span className="shrink-0 text-xs text-zinc-500">By: {rev.editedBy}</span>
                     )}
 
-                    {/* Date */}
                     {dateStr && (
                       <span className="shrink-0 text-xs text-zinc-400">{dateStr}</span>
                     )}
 
-                    {/* Status badge */}
-                    {(() => { const badge = revStatusBadge(proforma.status, idx === 0); return (
-                      <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.cls}`}>
-                        {badge.label}
-                      </span>
-                    ); })()}
+                    {(() => {
+                      const badge = revStatusBadge(proforma.status, idx === 0);
+                      return (
+                        <span className={`shrink-0 rounded-full px-2.5 py-0.5 text-xs font-medium ${badge.cls}`}>
+                          {badge.label}
+                        </span>
+                      );
+                    })()}
                   </button>
 
                   {/* Expanded panels */}
@@ -502,7 +516,7 @@ export default function ProformaDetailPage() {
                           <dl className="space-y-2 text-xs">
                             <div className="flex justify-between gap-2">
                               <dt className="text-zinc-500">Invoice No.</dt>
-                              <dd className="font-medium text-zinc-800 text-right">{rev.proformaNumber}</dd>
+                              <dd className="text-right font-medium text-zinc-800">{rev.proformaNumber}</dd>
                             </div>
                             <div className="flex justify-between gap-2">
                               <dt className="text-zinc-500">Version</dt>
@@ -510,28 +524,28 @@ export default function ProformaDetailPage() {
                                 {versionNum === 1 ? "1 (Original)" : `${versionNum} (Revised)`}
                               </dd>
                             </div>
-                            {dateStr && (
+                            {rev.editedAt && (
                               <div className="flex justify-between gap-2">
                                 <dt className="text-zinc-500">Invoice Date</dt>
-                                <dd className="font-medium text-zinc-800 text-right">
-                                  {new Date(rev.editedAt!).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
+                                <dd className="text-right font-medium text-zinc-800">
+                                  {new Date(rev.editedAt).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" })}
                                 </dd>
                               </div>
                             )}
                             <div className="flex justify-between gap-2">
                               <dt className="text-zinc-500">Customer</dt>
-                              <dd className="font-medium text-zinc-800 text-right">{proforma.schoolName}</dd>
+                              <dd className="text-right font-medium text-zinc-800">{proforma.schoolName}</dd>
                             </div>
                             <div className="flex justify-between gap-2">
                               <dt className="text-zinc-500">Billing Period</dt>
-                              <dd className="font-medium text-zinc-800 text-right">{proforma.billingPeriod}</dd>
+                              <dd className="text-right font-medium text-zinc-800">{proforma.billingPeriod}</dd>
                             </div>
                           </dl>
                         </div>
 
                         {/* Panel 2: Line Items */}
-                        <div className="rounded-lg border border-zinc-200 bg-white overflow-x-auto">
-                          <div className="px-4 pt-4 pb-3 flex items-center gap-2">
+                        <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
+                          <div className="flex items-center gap-2 px-4 pb-3 pt-4">
                             <span className="text-blue-500">📋</span>
                             <span className="text-xs font-semibold text-zinc-700">Line Items</span>
                           </div>
@@ -587,7 +601,7 @@ export default function ProformaDetailPage() {
                             )}
                             <div>
                               <p className="mb-1.5 text-xs text-zinc-500">Amount</p>
-                              <div className="flex items-center gap-1.5 text-sm flex-wrap">
+                              <div className="flex flex-wrap items-center gap-1.5 text-sm">
                                 <span className="font-medium text-zinc-700">{formatCurrency(rev.estimatedTotal)}</span>
                                 <span className="text-zinc-400">→</span>
                                 <span className="font-medium text-zinc-700">{formatCurrency(nextTotal)}</span>

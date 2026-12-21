@@ -22,8 +22,24 @@ function isActiveHref(href: string, pathname: string, search: string) {
   return search === `?${query}` || search.startsWith(`?${query}&`);
 }
 
+const NAV_PATHS = new Set(
+  NAV_SECTIONS.flatMap((section) =>
+    section.items.flatMap((item) => ("children" in item ? item.children : [item]).map((page) => page.href.split("?")[0])),
+  ),
+);
+
+function isChildActive(child: NavItem, pathname: string, search: string) {
+  const [path] = child.href.split("?");
+  if (isActiveHref(child.href, pathname, search)) return true;
+  if (child.matchPath && (pathname === child.matchPath || pathname.startsWith(`${child.matchPath}/`))) return true;
+  if (child.href.includes("?") || !pathname.startsWith(`${path}/`)) return false;
+  const firstSegment = pathname.slice(path.length + 1).split("/")[0];
+  return !NAV_PATHS.has(`${path}/${firstSegment}`);
+}
+
 function NavLink({ item, pathname, search, dotted }: { item: NavItem; pathname: string; search: string; dotted?: boolean }) {
-  const active = isActiveHref(item.href, pathname, search);
+  const active = (item.matchPath && (pathname === item.matchPath || pathname.startsWith(`${item.matchPath}/`)))
+    || isActiveHref(item.href, pathname, search);
   const Icon = item.icon;
   return (
     <Link
@@ -43,10 +59,9 @@ function NavLink({ item, pathname, search, dotted }: { item: NavItem; pathname: 
 }
 
 function NavGroupItem({ group, pathname, search }: { group: NavGroup; pathname: string; search: string }) {
-  const containsPage = group.children.some((child) => {
-    const [path] = child.href.split("?");
-    return isActiveHref(child.href, pathname, search) || (pathname.startsWith(`${path}/`) && !child.href.includes("?"));
-  });
+  const containsPage = group.matchPath
+    ? pathname === group.matchPath || pathname.startsWith(`${group.matchPath}/`)
+    : group.children.some((child) => isChildActive(child, pathname, search));
   const [toggled, setToggled] = useState<boolean | null>(null);
   const open = toggled ?? containsPage;
   const Icon = group.icon;
@@ -97,7 +112,8 @@ export function Sidebar() {
 
       <nav className="flex-1 overflow-y-auto px-3 pb-6">
         {NAV_SECTIONS.map((section) => (
-          <div key={section.title} className="mb-5">
+          <div key={section.items.map((item) => item.label).join("-")} className="mb-5">
+            {section.dividerBefore && <div className="mx-2 my-4 border-t border-zinc-200" />}
             <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">
               {section.title}
             </p>

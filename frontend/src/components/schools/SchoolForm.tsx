@@ -2,7 +2,13 @@
 
 import { useState, type FormEvent } from "react";
 
+export const SALUTATIONS = ["Mr.", "Mrs.", "Ms.", "Dr.", "Prof."];
+
 export interface ContactFormData {
+  salutation: string;
+  firstName: string;
+  middleName: string;
+  lastName: string;
   name: string;
   email: string;
   phone: string;
@@ -10,6 +16,13 @@ export interface ContactFormData {
   isPrimary: boolean;
   receivesInvoices: boolean;
   receivesReceipts: boolean;
+}
+
+export function composeContactName(contact: Pick<ContactFormData, "salutation" | "firstName" | "middleName" | "lastName">) {
+  return [contact.salutation, contact.firstName, contact.middleName, contact.lastName]
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .join(" ");
 }
 
 export interface CategoryOption {
@@ -36,6 +49,10 @@ export interface SchoolFormData {
 }
 
 export const EMPTY_CONTACT: ContactFormData = {
+  salutation: "",
+  firstName: "",
+  middleName: "",
+  lastName: "",
   name: "",
   email: "",
   phone: "",
@@ -90,7 +107,11 @@ export function SchoolForm({
   function setContact(index: number, patch: Partial<ContactFormData>) {
     setForm((f) => ({
       ...f,
-      contacts: f.contacts.map((c, i) => (i === index ? { ...c, ...patch } : c)),
+      contacts: f.contacts.map((c, i) => {
+        if (i !== index) return c;
+        const next = { ...c, ...patch };
+        return { ...next, name: composeContactName(next) };
+      }),
     }));
   }
 
@@ -121,8 +142,12 @@ export function SchoolForm({
       setError(`${noun} code and name are required.`);
       return;
     }
-    if (form.contacts.length === 0 || form.contacts.some((c) => !c.name.trim() || !c.email.trim())) {
-      setError("Each contact needs a name and email.");
+    if (form.contacts.length === 0 || form.contacts.some((c) => !c.firstName.trim() || !c.lastName.trim() || !c.email.trim())) {
+      setError("Each contact needs a first name, last name and email.");
+      return;
+    }
+    if (form.contacts.some((c) => c.phone && c.phone.length !== 10)) {
+      setError("Phone number must be exactly 10 digits.");
       return;
     }
 
@@ -229,14 +254,51 @@ export function SchoolForm({
                 )}
               </div>
               <div className="mt-3 grid grid-cols-1 gap-4 sm:grid-cols-2">
-                <Field label="Name" value={contact.name} onChange={(v) => setContact(index, { name: v })} required />
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Salutation</span>
+                  <select
+                    value={contact.salutation}
+                    onChange={(e) => setContact(index, { salutation: e.target.value })}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                  >
+                    <option value="">—</option>
+                    {SALUTATIONS.map((s) => (
+                      <option key={s} value={s}>
+                        {s}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <Field
+                  label="First name"
+                  value={contact.firstName}
+                  onChange={(v) => setContact(index, { firstName: v })}
+                  required
+                />
+                <Field
+                  label="Middle name"
+                  value={contact.middleName}
+                  onChange={(v) => setContact(index, { middleName: v })}
+                />
+                <Field
+                  label="Last name"
+                  value={contact.lastName}
+                  onChange={(v) => setContact(index, { lastName: v })}
+                  required
+                />
                 <Field
                   label="Email"
                   value={contact.email}
                   onChange={(v) => setContact(index, { email: v })}
                   required
                 />
-                <Field label="Phone" value={contact.phone} onChange={(v) => setContact(index, { phone: v })} />
+                <Field
+                  label="Phone"
+                  value={contact.phone}
+                  onChange={(v) => setContact(index, { phone: v.replace(/\D/g, "").slice(0, 10) })}
+                  maxLength={10}
+                  inputMode="numeric"
+                />
                 <Field
                   label="Designation"
                   value={contact.designation}
@@ -286,12 +348,14 @@ function Field({
   onChange,
   required,
   maxLength,
+  inputMode,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
   required?: boolean;
   maxLength?: number;
+  inputMode?: "numeric" | "text" | "email" | "tel";
 }) {
   return (
     <label className="block text-sm">
@@ -303,6 +367,7 @@ function Field({
         value={value}
         onChange={(e) => onChange(e.target.value)}
         maxLength={maxLength}
+        inputMode={inputMode}
         className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-900 placeholder:text-zinc-400 focus:border-zinc-500 focus:outline-none"
       />
     </label>

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState, useCallback } from "react";
+import { useState } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { apiFetch, ApiError } from "@/lib/api";
+import { useEngagementData } from "@/lib/use-engagement-data";
 import { Card } from "@/components/ui/Card";
 
 interface Engagement {
@@ -25,6 +26,17 @@ interface Engagement {
   planId: string;
   planName: string;
   planCode: string;
+  subscriptionPlanId: string | null;
+  subscriptionPlan: {
+    id: string;
+    name: string;
+    baseRate: number;
+    billingCycle: string;
+    pricingBasis: string;
+    gstRate: number | null;
+    dueDays: number;
+    isDefault: boolean;
+  } | null;
   installments: Installment[];
   proformas: ProformaRef[];
 }
@@ -84,67 +96,30 @@ function chargeTypeLabel(t: string) {
 export default function EngagementDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
-  const [engagement, setEngagement] = useState<Engagement | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const { data: engagement, error, load } = useEngagementData<Engagement>(`/engagements/${id}`);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [acting, setActing] = useState(false);
-  const [cancelReason, setCancelReason] = useState("");
-  const [showCancelModal, setShowCancelModal] = useState(false);
 
-  const load = useCallback(async () => {
-    try {
-      const data = await apiFetch<Engagement>(`/engagements/${id}`);
-      setEngagement(data);
-    } catch {
-      setError("Could not load engagement.");
-    } finally {
-      setLoading(false);
-    }
-  }, [id]);
-
-  useEffect(() => { load(); }, [load]);
-
-  async function action(path: string, body?: object) {
+  async function generateProforma(installment: Installment) {
     setActionError(null);
-    setActing(true);
     try {
-      await apiFetch(`/engagements/${id}/${path}`, { method: "POST", body: body ? JSON.stringify(body) : undefined });
-      await load();
-    } catch (err) {
-      setActionError(err instanceof ApiError ? err.message : "Action failed.");
-    } finally {
-      setActing(false);
-    }
-  }
-
-  async function generateProforma(installmentNumber?: number) {
-    setActionError(null);
-    setActing(true);
-    try {
-      await apiFetch("/proformas/generate", {
+      await apiFetch("/proformas", {
         method: "POST",
-        body: JSON.stringify(installmentNumber != null
-          ? { engagementId: id, installmentNumber }
-          : { engagementId: id, billingPeriod: new Date().toISOString().slice(0, 7) }
-        ),
+        body: JSON.stringify({
+          engagementId: id,
+          installmentNumber: installment.installmentNumber,
+          billingPeriod: installment.dueDate.slice(0, 7),
+        }),
       });
       await load();
     } catch (err) {
       setActionError(err instanceof ApiError ? err.message : "Could not generate proforma.");
-    } finally {
-      setActing(false);
     }
   }
 
-  if (loading) return <div className="flex flex-1 items-center justify-center py-20 text-sm text-zinc-500">Loading…</div>;
-  if (error || !engagement) return <div className="flex flex-1 items-center justify-center py-20 text-sm text-red-600">{error ?? "Not found."}</div>;
+  if (!engagement && !error) return <div className="flex flex-1 items-center justify-center py-20 text-sm text-zinc-500">Loading…</div>;
+  if (error || !engagement) return <div className="flex flex-1 items-center justify-center py-20 text-sm text-red-600">Could not load engagement.</div>;
 
   const e = engagement;
-  const canPause = e.status === "ACTIVE";
-  const canResume = e.status === "SUSPENDED";
-  const canCancel = e.status === "ACTIVE" || e.status === "SUSPENDED";
-  const canComplete = e.status === "ACTIVE" || e.status === "SUSPENDED";
 
   return (
     <div className="mx-auto w-full max-w-4xl flex-1 space-y-6 px-6 py-8">
@@ -191,7 +166,7 @@ export default function EngagementDetailPage() {
             <dt className="text-zinc-500">End date</dt>
             <dd className="font-medium">{e.endDate ? fmt(e.endDate) : "Open-ended"}</dd>
           </div>
-          {e.chargeType === "INSTALLMENT" && e.installments.length > 0 && (
+          {(e.chargeType === "INSTALLMENT" || e.chargeType === "CUSTOM") && e.installments.length > 0 && (
             <div>
               <dt className="text-zinc-500">Installments</dt>
               <dd className="font-medium">{e.installments.length} payments</dd>
@@ -230,42 +205,40 @@ export default function EngagementDetailPage() {
         </dl>
       </Card>
 
-      <Card title="Actions">
-        <div className="flex flex-wrap gap-2">
-          {e.chargeType === "ONE_TIME" && e.status === "ACTIVE" && (
-            <button disabled={acting} onClick={() => generateProforma()} className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50">
-              Generate proforma
-            </button>
-          )}
-          {e.chargeType === "RECURRING" && e.status === "ACTIVE" && (
-            <button disabled={acting} onClick={() => generateProforma()} className="rounded-md bg-zinc-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50">
-              Generate proforma (this month)
-            </button>
-          )}
-          {canPause && (
-            <button disabled={acting} onClick={() => action("pause")} className="rounded-md border border-yellow-400 px-3 py-1.5 text-sm font-medium text-yellow-800 hover:bg-yellow-50 disabled:opacity-50">
-              Pause
-            </button>
-          )}
-          {canResume && (
-            <button disabled={acting} onClick={() => action("resume")} className="rounded-md border border-green-400 px-3 py-1.5 text-sm font-medium text-green-800 hover:bg-green-50 disabled:opacity-50">
-              Resume
-            </button>
-          )}
-          {canComplete && (
-            <button disabled={acting} onClick={() => action("complete")} className="rounded-md border border-blue-400 px-3 py-1.5 text-sm font-medium text-blue-800 hover:bg-blue-50 disabled:opacity-50">
-              Mark complete
-            </button>
-          )}
-          {canCancel && (
-            <button disabled={acting} onClick={() => setShowCancelModal(true)} className="rounded-md border border-red-300 px-3 py-1.5 text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50">
-              Cancel subscription
-            </button>
-          )}
-        </div>
-      </Card>
+      {e.subscriptionPlan && (
+        <Card title="Subscription Plan">
+          <dl className="grid grid-cols-2 gap-x-6 gap-y-3 text-sm sm:grid-cols-3">
+            <div>
+              <dt className="text-zinc-500">Plan name</dt>
+              <dd className="font-medium">{e.subscriptionPlan.name}{e.subscriptionPlan.isDefault && <span className="ml-2 rounded-full bg-indigo-50 px-2 py-0.5 text-xs text-indigo-600">Default</span>}</dd>
+            </div>
+            <div>
+              <dt className="text-zinc-500">Base rate</dt>
+              <dd className="font-medium">{fmtCurrency(e.subscriptionPlan.baseRate)}</dd>
+            </div>
+            <div>
+              <dt className="text-zinc-500">Billing cycle</dt>
+              <dd className="font-medium">{CYCLE_LABELS[e.subscriptionPlan.billingCycle] ?? e.subscriptionPlan.billingCycle}</dd>
+            </div>
+            <div>
+              <dt className="text-zinc-500">Pricing basis</dt>
+              <dd className="font-medium">{e.subscriptionPlan.pricingBasis.replace(/_/g, " ")}</dd>
+            </div>
+            {e.subscriptionPlan.gstRate != null && (
+              <div>
+                <dt className="text-zinc-500">GST rate</dt>
+                <dd className="font-medium">{e.subscriptionPlan.gstRate}%</dd>
+              </div>
+            )}
+            <div>
+              <dt className="text-zinc-500">Due days</dt>
+              <dd className="font-medium">{e.subscriptionPlan.dueDays} days</dd>
+            </div>
+          </dl>
+        </Card>
+      )}
 
-      {e.chargeType === "INSTALLMENT" && e.installments.length > 0 && (
+      {(e.chargeType === "INSTALLMENT" || e.chargeType === "CUSTOM") && e.installments.length > 0 && (
         <Card title="Installment schedule">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -295,8 +268,8 @@ export default function EngagementDetailPage() {
                       {inst.proforma ? (
                         <span className="text-zinc-700">{inst.proforma.proformaNumber}</span>
                       ) : (
-                        inst.status === "PENDING" && e.status === "ACTIVE" ? (
-                          <button disabled={acting} onClick={() => generateProforma(inst.installmentNumber)} className="text-xs text-zinc-500 underline hover:text-zinc-800 disabled:opacity-50">
+                        (inst.status === "PENDING" || inst.status === "OVERDUE") && e.status === "ACTIVE" ? (
+                          <button onClick={() => generateProforma(inst)} className="text-xs text-zinc-500 underline hover:text-zinc-800">
                             Generate
                           </button>
                         ) : "—"
@@ -343,27 +316,6 @@ export default function EngagementDetailPage() {
         </Card>
       )}
 
-      {showCancelModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40">
-          <div className="w-full max-w-sm rounded-lg bg-white p-6 shadow-xl">
-            <h2 className="text-base font-semibold text-zinc-900">Cancel subscription</h2>
-            <p className="mt-1 text-sm text-zinc-500">This action cannot be undone. Enter a reason.</p>
-            <textarea value={cancelReason} onChange={(e) => setCancelReason(e.target.value)} rows={3} className="mt-3 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" placeholder="Reason for cancellation" />
-            <div className="mt-4 flex justify-end gap-2">
-              <button onClick={() => setShowCancelModal(false)} className="rounded-md border border-zinc-300 px-3 py-1.5 text-sm text-zinc-700 hover:bg-zinc-50">
-                Go back
-              </button>
-              <button
-                disabled={!cancelReason.trim() || acting}
-                onClick={async () => { setShowCancelModal(false); await action("cancel", { reason: cancelReason.trim() }); }}
-                className="rounded-md bg-red-600 px-3 py-1.5 text-sm font-medium text-white hover:bg-red-700 disabled:opacity-50"
-              >
-                Cancel subscription
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

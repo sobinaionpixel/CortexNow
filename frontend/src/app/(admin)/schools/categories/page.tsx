@@ -1,11 +1,10 @@
-"use client";
+﻿"use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Plus } from "lucide-react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
-import { Modal } from "@/components/ui/Modal";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
 interface CategoryRow {
@@ -38,7 +37,7 @@ export default function CustomerCategoriesPage() {
           router.push("/login");
           return;
         }
-        setError(err instanceof ApiError ? err.message : "Could not load customer categories.");
+        setError(err instanceof ApiError ? err.message : "Could not load industry segments.");
       });
   }, [router]);
 
@@ -111,7 +110,7 @@ export default function CustomerCategoriesPage() {
     <div className="mx-auto w-full max-w-4xl flex-1 px-6 py-8">
       <header className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Customer Categories</h1>
+          <h1 className="text-2xl font-semibold text-zinc-900">Industry Segments</h1>
           <p className="mt-1 text-sm text-zinc-500">
             The industries CortexNow customers belong to — education, retail, healthcare and more.
           </p>
@@ -136,7 +135,8 @@ export default function CustomerCategoriesPage() {
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
 
       {showForm && (
-        <Modal open={showForm} title={editingId ? "Edit category" : "New category"} onClose={() => { resetForm(); setShowForm(false); }}>
+        <div className="mt-6">
+          <Card title={editingId ? "Edit category" : "New category"}>
             <form onSubmit={handleSubmit} className="space-y-4">
               {formError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
               <label className="block text-sm">
@@ -177,7 +177,8 @@ export default function CustomerCategoriesPage() {
                 )}
               </div>
             </form>
-        </Modal>
+          </Card>
+        </div>
       )}
 
       {categories && (
@@ -202,7 +203,7 @@ export default function CustomerCategoriesPage() {
             <DataTable
               rows={categories}
               rowKey={(row) => row.id}
-              empty="No customer categories yet."
+              empty="No industry segments yet."
               filter={filter}
               columns={[
                 { label: "Name", render: (r) => <span className="font-medium text-zinc-900">{r.name}</span> },
@@ -238,3 +239,4 @@ export default function CustomerCategoriesPage() {
     </div>
   );
 }
+

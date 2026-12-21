@@ -2,17 +2,24 @@
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api";
+import { useEngagementData } from "@/lib/use-engagement-data";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { DataTable, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
-import { SchoolForm, type SchoolFormData, type CategoryOption } from "@/components/schools/SchoolForm";
+import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
+import { SchoolForm, type SchoolFormData, type CategoryOption, SALUTATIONS } from "@/components/schools/SchoolForm";
 
-interface PlanOption {
-  id: string;
-  name: string;
-  billingCycle: string;
-  defaultRate: number;
+function splitContactName(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  let salutation = "";
+  if (parts.length > 1 && SALUTATIONS.includes(parts[0])) {
+    salutation = parts.shift()!;
+  }
+  const firstName = parts.shift() ?? "";
+  const lastName = parts.length ? parts.pop()! : "";
+  const middleName = parts.join(" ");
+  return { salutation, firstName, middleName, lastName };
 }
 
 interface Contact {
@@ -24,18 +31,6 @@ interface Contact {
   isPrimary: boolean;
   receivesInvoices: boolean;
   receivesReceipts: boolean;
-}
-
-interface SubscriptionRow {
-  id: string;
-  planName: string;
-  billingCycle: string;
-  agreementStart: string;
-  agreementEnd: string;
-  agreedStudentCount: number;
-  currentStudentCount: number;
-  ratePerStudent: number;
-  status: string;
 }
 
 interface InvoiceRow {
@@ -57,6 +52,38 @@ interface PaymentRow {
   amountVerified: number | null;
   paymentDate: string;
   transactionRef: string;
+}
+
+interface EngagementRow {
+  id: string;
+  planName: string;
+  chargeType: string;
+  agreedRate: number;
+  quantity: number | null;
+  status: string;
+  startDate: string;
+  endDate: string | null;
+  installmentCount: number;
+  proformaCount: number;
+}
+
+interface SubscriptionRow {
+  id: string;
+  planName: string;
+  billingCycle: string;
+  status: string;
+  agreedStudentCount: number;
+  currentStudentCount: number;
+  ratePerStudent: number;
+  agreementStart: string;
+  agreementEnd: string;
+}
+
+interface PlanOption {
+  id: string;
+  name: string;
+  defaultRate: number;
+  billingCycle: string | null;
 }
 
 interface SchoolDetail {
@@ -83,11 +110,11 @@ interface SchoolDetail {
   payments: PaymentRow[];
 }
 
-function formatCurrency(amount: number) {
+function formatCurrency(amount: number, maximumFractionDigits = 0) {
   return new Intl.NumberFormat("en-IN", {
     style: "currency",
     currency: "INR",
-    maximumFractionDigits: 0,
+    maximumFractionDigits,
   }).format(amount);
 }
 
@@ -115,6 +142,7 @@ function toFormData(school: SchoolDetail): SchoolFormData {
     notes: school.notes ?? "",
     customerCategoryId: school.customerCategory?.id ?? "",
     contacts: school.contacts.map((c) => ({
+      ...splitContactName(c.name),
       name: c.name,
       email: c.email,
       phone: c.phone ?? "",
@@ -137,17 +165,23 @@ export default function SchoolDetailPage() {
   const [editing, setEditing] = useState(false);
   const [statusSaving, setStatusSaving] = useState(false);
 
-  const [plans, setPlans] = useState<PlanOption[]>([]);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
-  const [showSubForm, setShowSubForm] = useState(false);
+  const [plans, setPlans] = useState<PlanOption[]>([]);
+  const { data: rows, error: engagementsError } = useEngagementData<EngagementRow[]>(`/engagements?tenantId=${id}`);
+  const engagements = rows ?? [];
+  const engagementsFilter = useDataTableFilter();
+  const [showSubForm] = useState(false);
   const [planId, setPlanId] = useState("");
+  const [billingCycle, setBillingCycle] = useState("MONTHLY");
+  const [customIntervalValue, setCustomIntervalValue] = useState("1");
+  const [customIntervalUnit, setCustomIntervalUnit] = useState("MONTHS");
   const [agreedStudentCount, setAgreedStudentCount] = useState("");
   const [ratePerStudent, setRatePerStudent] = useState("");
   const [agreementStart, setAgreementStart] = useState(new Date().toISOString().slice(0, 10));
   const [agreementEnd, setAgreementEnd] = useState("");
   const [agreementReference, setAgreementReference] = useState("");
-  const [subError, setSubError] = useState<string | null>(null);
-  const [subSaving, setSubSaving] = useState(false);
+  const [subError] = useState<string | null>(null);
+  const [subSaving] = useState(false);
 
   const load = useCallback(() => {
     apiFetch<SchoolDetail>(`/schools/${id}`)
@@ -163,60 +197,18 @@ export default function SchoolDetailPage() {
 
   useEffect(() => {
     load();
-    apiFetch<PlanOption[]>("/plans").then(setPlans).catch(() => {});
+    apiFetch<PlanOption[]>("/plans?group=RECURRING_OFFERING&chargeType=RECURRING&isActive=true").then(setPlans).catch(() => {});
     apiFetch<CategoryOption[]>("/customer-categories").then(setCategories).catch(() => {});
-  }, [load]);
+  }, [load, id]);
 
+  // New subscriptions are created through the unified subscription workflow.
+  // Keep the legacy inline form inert so historical subscription data remains readable.
   function selectPlan(value: string) {
     setPlanId(value);
-    const plan = plans.find((p) => p.id === value);
-    if (plan && !ratePerStudent) setRatePerStudent(String(plan.defaultRate));
   }
 
-  async function handleAddSubscription(e: FormEvent) {
+  function handleAddSubscription(e: FormEvent) {
     e.preventDefault();
-    setSubError(null);
-
-    if (!planId) {
-      setSubError("Select a billing plan.");
-      return;
-    }
-    const count = Number(agreedStudentCount);
-    if (!Number.isInteger(count) || count <= 0) {
-      setSubError("Agreed count must be a whole number greater than zero.");
-      return;
-    }
-    if (!agreementStart || !agreementEnd) {
-      setSubError("Agreement start and end dates are required.");
-      return;
-    }
-
-    setSubSaving(true);
-    try {
-      await apiFetch("/subscriptions", {
-        method: "POST",
-        body: JSON.stringify({
-          tenantId: id,
-          planId,
-          agreedStudentCount: count,
-          ratePerStudent: ratePerStudent ? Number(ratePerStudent) : undefined,
-          agreementStart,
-          agreementEnd,
-          agreementReference: agreementReference.trim() || undefined,
-        }),
-      });
-      setShowSubForm(false);
-      setPlanId("");
-      setAgreedStudentCount("");
-      setRatePerStudent("");
-      setAgreementEnd("");
-      setAgreementReference("");
-      load();
-    } catch (err) {
-      setSubError(err instanceof ApiError ? err.message : "Could not create this subscription.");
-    } finally {
-      setSubSaving(false);
-    }
   }
 
   async function handleUpdate(data: SchoolFormData) {
@@ -246,6 +238,7 @@ export default function SchoolDetailPage() {
     );
   }
 
+  const legacySubscriptions = school?.subscriptions ?? [];
   if (!school) {
     return <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">Loading…</div>;
   }
@@ -313,7 +306,7 @@ export default function SchoolDetailPage() {
       </header>
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title="Customer details">
+        <Card title="School details">
           <dl className="grid grid-cols-2 gap-y-2 text-sm">
             <dt className="text-zinc-500">Legal name</dt>
             <dd className="text-zinc-700">{school.legalName ?? "—"}</dd>
@@ -365,21 +358,12 @@ export default function SchoolDetailPage() {
         </Card>
       </section>
 
-      <section className="mt-6">
+      {false && <section className="mt-6">
+        <DataTableToolbar rows={legacySubscriptions} columns={[]} filter={subsFilter} dateFilter={false} />
         <Card
-          title={`Subscription history (${school.subscriptions.length})`}
-          action={
-            !school.subscriptions.some((s) => s.status === "ACTIVE") && (
-              <button
-                onClick={() => setShowSubForm((v) => !v)}
-                className="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
-              >
-                {showSubForm ? "Close" : "+ Add subscription"}
-              </button>
-            )
-          }
+          title={`Legacy subscription history (${legacySubscriptions.length})`}
         >
-          {showSubForm && (
+          {false && showSubForm && (
             <form onSubmit={handleAddSubscription} className="mb-4 space-y-4 rounded-lg border border-zinc-200 p-4">
               {subError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{subError}</p>}
 
@@ -393,11 +377,52 @@ export default function SchoolDetailPage() {
                   <option value="">Select a plan…</option>
                   {plans.map((plan) => (
                     <option key={plan.id} value={plan.id}>
-                      {plan.name} ({plan.billingCycle.replace("_", "-")})
+                      {plan.name}
                     </option>
                   ))}
                 </select>
               </label>
+
+              <div className="grid grid-cols-2 gap-4">
+                <label className="block text-sm">
+                  <span className="text-zinc-600">Billing frequency</span>
+                  <select
+                    value={billingCycle}
+                    onChange={(e) => setBillingCycle(e.target.value)}
+                    className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                  >
+                    <option value="MONTHLY">Monthly</option>
+                    <option value="QUARTERLY">Quarterly</option>
+                    <option value="HALF_YEARLY">Half-yearly</option>
+                    <option value="ANNUAL">Annual</option>
+                    <option value="CUSTOM">Custom interval</option>
+                  </select>
+                </label>
+                {billingCycle === "CUSTOM" && (
+                  <label className="block text-sm">
+                    <span className="text-zinc-600">Custom interval</span>
+                    <div className="mt-1 flex gap-2">
+                      <input
+                        type="number"
+                        min={1}
+                        value={customIntervalValue}
+                        onChange={(e) => setCustomIntervalValue(e.target.value)}
+                        className="w-24 rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                        placeholder="1"
+                      />
+                      <select
+                        value={customIntervalUnit}
+                        onChange={(e) => setCustomIntervalUnit(e.target.value)}
+                        className="flex-1 rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
+                      >
+                        <option value="MONTHS">Month(s)</option>
+                        <option value="QUARTERS">Quarter(s) (3 months each)</option>
+                        <option value="YEARS">Year(s) (12 months each)</option>
+                      </select>
+                    </div>
+                  </label>
+                )}
+              </div>
 
               <div className="grid grid-cols-2 gap-4">
                 <label className="block text-sm">
@@ -466,12 +491,12 @@ export default function SchoolDetailPage() {
 
           <DataTable
             filter={subsFilter}
-            rows={school.subscriptions}
+            rows={legacySubscriptions}
             rowKey={(row) => row.id}
-            empty="No subscriptions yet. Add one so this customer can be billed."
+            empty="No subscriptions yet. Add one so this school can be billed."
             columns={[
               { label: "Plan", render: (r) => r.planName },
-              { label: "Cycle", render: (r) => r.billingCycle },
+              { label: "Frequency", render: (r) => ({ MONTHLY: "Monthly", QUARTERLY: "Quarterly", HALF_YEARLY: "Half-yearly", ANNUAL: "Annual" }[r.billingCycle] ?? r.billingCycle) },
               { label: "Agreement", render: (r) => `${formatDate(r.agreementStart)} – ${formatDate(r.agreementEnd)}` },
               { label: "Count (agreed / current)", render: (r) => `${r.agreedStudentCount} / ${r.currentStudentCount}` },
               { label: "Rate", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
@@ -480,10 +505,51 @@ export default function SchoolDetailPage() {
           />
         </Card>
         <DataTablePagination filter={subsFilter} />
+      </section>}
+
+      <section className="mt-6">
+        {engagementsError && <p role="alert" className="text-sm text-red-600">Could not refresh subscriptions.</p>}
+        <DataTableToolbar rows={engagements} columns={[]} filter={engagementsFilter} dateFilter={false} />
+        <Card
+          title={`Subscriptions (${engagements.length})`}
+          action={
+            <Link
+              href={`/engagements/new?tenantId=${id}`}
+              className="rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800"
+            >
+              Create subscription
+            </Link>
+          }
+        >
+          <DataTable
+            filter={engagementsFilter}
+            rows={engagements}
+            rowKey={(row) => row.id}
+            empty="No subscriptions yet."
+            columns={[
+              { label: "Plan", render: (r) => r.planName },
+              { label: "Type", render: (r) => r.chargeType.replace("_", " ") },
+              { label: "Qty", render: (r) => r.quantity ?? "—", align: "right" },
+              { label: "Unit price", render: (r) => formatCurrency(r.agreedRate, 2), align: "right" },
+              { label: "Start", render: (r) => formatDate(r.startDate) },
+              { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+              {
+                label: "",
+                render: (r) => (
+                  <Link href={`/engagements/${r.id}`} className="text-xs font-medium text-zinc-600 hover:text-zinc-900">
+                    View →
+                  </Link>
+                ),
+              },
+            ]}
+          />
+        </Card>
+        <DataTablePagination filter={engagementsFilter} />
       </section>
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <div>
+          <DataTableToolbar rows={school.invoices} columns={[]} filter={invoicesFilter} dateFilter={false} />
           <Card title={`Invoice history (${school.invoices.length})`}>
             <DataTable
               filter={invoicesFilter}
@@ -503,6 +569,7 @@ export default function SchoolDetailPage() {
         </div>
 
         <div>
+          <DataTableToolbar rows={school.payments} columns={[]} filter={paymentsFilter} dateFilter={false} />
           <Card title={`Payment history (${school.payments.length})`}>
             <DataTable
               filter={paymentsFilter}

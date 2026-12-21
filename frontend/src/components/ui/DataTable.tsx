@@ -56,7 +56,7 @@ export function useDataTableFilter(): DataTableFilter {
 export interface DataTableColumn<T> {
   label: string;
   render: (row: T) => ReactNode;
-  align?: "left" | "right";
+  align?: "left" | "center" | "right";
 }
 
 const PAGE_SIZE = 10;
@@ -274,6 +274,7 @@ export function DataTable<T>({
   pageSize = PAGE_SIZE,
   dateFilter = true,
   filter: externalFilter,
+  onRowClick,
 }: {
   rows: T[];
   columns: DataTableColumn<T>[];
@@ -284,6 +285,7 @@ export function DataTable<T>({
   dateFilter?: boolean;
   /** When provided the internal toolbar is hidden; use DataTableToolbar outside instead. */
   filter?: DataTableFilter;
+  onRowClick?: (row: T) => void;
 }) {
   const [queryInternal, setQueryInternal] = useState("");
   const [fromInternal, setFromInternal] = useState("");
@@ -463,7 +465,7 @@ export function DataTable<T>({
               {columns.map((col) => (
                 <th
                   key={col.label}
-                  className={`whitespace-nowrap px-3 py-1 font-medium first:pl-0 last:pr-0 ${col.align === "right" ? "text-right" : ""}`}
+                  className={`whitespace-nowrap px-3 py-1 font-medium first:pl-0 last:pr-0 ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : ""}`}
                 >
                   {col.label}
                 </th>
@@ -474,12 +476,13 @@ export function DataTable<T>({
             {matches.map(({ row, key }, idx) => (
               <tr
                 key={key}
-                className={`border-t border-zinc-100 ${idx >= first && idx < last ? "" : "hidden print:table-row"}`}
+                onClick={onRowClick ? () => onRowClick(row) : undefined}
+                className={`border-t border-zinc-100 ${onRowClick ? "cursor-pointer hover:bg-zinc-50" : ""} ${idx >= first && idx < last ? "" : "hidden print:table-row"}`}
               >
                 {columns.map((col) => (
                   <td
                     key={col.label}
-                    className={`px-3 py-2 text-zinc-700 first:pl-0 last:pr-0 ${col.align === "right" ? "text-right" : ""}`}
+                    className={`px-3 py-2 text-zinc-700 first:pl-0 last:pr-0 ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : ""}`}
                   >
                     {(() => {
                       const value = col.render(row);

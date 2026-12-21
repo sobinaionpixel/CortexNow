@@ -15,6 +15,7 @@ interface CountChange {
   reason: string;
   appliesTo: string;
   billingPeriod: string | null;
+  status: "PENDING" | "APPROVED" | "REJECTED";
   changedBy: string;
   createdAt: string;
 }
@@ -66,6 +67,7 @@ export default function SubscriptionCountPage() {
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
   });
   const [formError, setFormError] = useState<string | null>(null);
+  const [formSuccess, setFormSuccess] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const load = useCallback(() => {
@@ -90,6 +92,7 @@ export default function SubscriptionCountPage() {
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
     setFormError(null);
+    setFormSuccess(null);
 
     const parsed = Number(newCount);
     if (!Number.isInteger(parsed) || parsed < 0) {
@@ -102,6 +105,7 @@ export default function SubscriptionCountPage() {
     }
 
     setSaving(true);
+    setFormSuccess(null);
     try {
       await apiFetch(`/subscriptions/${id}/count-changes`, {
         method: "POST",
@@ -113,6 +117,7 @@ export default function SubscriptionCountPage() {
         }),
       });
       setReason("");
+      setFormSuccess("Count change submitted and pending approval.");
       load();
     } catch (err) {
       setFormError(err instanceof ApiError ? err.message : "Could not save this change.");
@@ -133,6 +138,7 @@ export default function SubscriptionCountPage() {
     return <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">Loading…</div>;
   }
 
+  const pendingChanges = sub.countChanges.filter((c) => c.status === "PENDING");
   const parsedNewCount = Number(newCount);
   const previewValid = Number.isInteger(parsedNewCount) && parsedNewCount >= 0;
   const previousAmount = sub.currentStudentCount * Number(sub.ratePerStudent);
@@ -154,7 +160,14 @@ export default function SubscriptionCountPage() {
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="Revise user count">
           <form onSubmit={handleSubmit} className="space-y-4">
+            {pendingChanges.length > 0 && (
+              <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-700">
+                {pendingChanges.length} change{pendingChanges.length > 1 ? "s" : ""} pending approval.{" "}
+                <a href="/schools/counts/approval" className="underline hover:text-amber-900">Review</a>
+              </p>
+            )}
             {formError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
+            {formSuccess && <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{formSuccess}</p>}
 
             <div className="grid grid-cols-2 gap-4 text-sm">
               <div>
@@ -241,7 +254,7 @@ export default function SubscriptionCountPage() {
               disabled={saving}
               className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
             >
-              {saving ? "Saving…" : "Approve count adjustment"}
+              {saving ? "Submitting…" : "Submit for approval"}
             </button>
           </form>
         </Card>
@@ -295,6 +308,7 @@ export default function SubscriptionCountPage() {
               { label: "Applies to", render: (r) => (r.appliesTo === "THIS_PERIOD" ? "This period" : "Ongoing") },
               { label: "Reason", render: (r) => r.reason },
               { label: "Changed by", render: (r) => r.changedBy },
+              { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
             ]}
           />
         </Card>

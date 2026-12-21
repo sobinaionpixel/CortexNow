@@ -24,6 +24,7 @@ interface EngagementRow {
   endDate: string | null;
   installmentCount: number;
   proformaCount: number;
+  subscriptionPlanName: string | null;
   createdAt: string;
 }
 
@@ -74,7 +75,7 @@ export default function EngagementsPage() {
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
       <div className="flex items-center justify-between">
         <div>
-          <h1 className="text-2xl font-semibold text-zinc-900">Subscriptions</h1>
+          <h1 className="text-2xl font-semibold text-zinc-900">Subscribers</h1>
           <p className="mt-1 text-sm text-zinc-500">Customer subscriptions for products and services.</p>
         </div>
         <Link href="/engagements/new" className="inline-flex items-center gap-2 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800">
@@ -122,19 +123,19 @@ export default function EngagementsPage() {
             rowKey={(r) => r.id}
             filter={filter}
             empty="No subscriptions found."
+            onRowClick={(r) => router.push(`/engagements/${r.id}`)}
             columns={[
-              { label: "Customer", render: (r) => r.customerName },
-              { label: "Plan", render: (r) => <Link href={`/engagements/${r.id}`} className="font-medium text-zinc-900 hover:underline">{r.planName}</Link> },
+              { label: "Customer", render: (r) => <span className="font-medium text-zinc-900">{r.customerName}</span> },
+              { label: "Plan", render: (r) => r.planName },
+              { label: "Subscription plan", render: (r) => r.subscriptionPlanName ?? "—" },
               { label: "Type", render: (r) => (
                 <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.chargeType === "ONE_TIME" ? "bg-blue-50 text-blue-700" : r.chargeType === "INSTALLMENT" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
                   {CHARGE_LABELS[r.chargeType]}
                 </span>
               )},
               { label: "Rate", render: (r) => formatCurrency(Number(r.agreedRate)), align: "right" },
-              { label: "Qty", render: (r) => r.quantity, align: "right" },
               { label: "Status", render: (r) => <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[r.status]}`}>{r.status}</span> },
               { label: "Start", render: (r) => formatDate(r.startDate) },
-              { label: "End", render: (r) => formatDate(r.endDate) },
               { label: "Proformas", render: (r) => r.proformaCount, align: "right" },
             ]}
           />

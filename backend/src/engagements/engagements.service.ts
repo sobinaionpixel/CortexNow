@@ -11,6 +11,7 @@ const VALID_CYCLES = ['ONE_TIME', 'MONTHLY', 'QUARTERLY', 'HALF_YEARLY', 'ANNUAL
 export interface CreateEngagementInput {
   tenantId?: string;
   planId: string;
+  subscriptionPlanId?: string | null;
   billingOptionId?: string | null;
   // Commercial terms
   pricingBasis: string;
@@ -36,7 +37,9 @@ export interface CreateEngagementInput {
 
 function addMonths(date: Date, months: number): Date {
   const d = new Date(date);
-  d.setUTCMonth(d.getUTCMonth() + months);
+  // A January 31 start should bill in February even when that month has fewer days.
+  d.setUTCMonth(d.getUTCMonth() + months + 1, 0);
+  d.setUTCDate(Math.min(date.getUTCDate(), d.getUTCDate()));
   return d;
 }
 
@@ -64,14 +67,18 @@ export class EngagementsService {
       },
       include: {
         tenant: true,
-        plan: true,
-        _count: { select: { installments: true, proformas: true } },
+        plan: { include: { subscriptionPlans: true } },
+        subscriptionPlan: true,
+        _count: { select: { installments: true } },
+        proformas: { select: { id: true } },
+        proformaItems: { select: { proformaId: true } },
       },
       orderBy: { createdAt: 'desc' },
     });
 
     return engagements.map((e) => {
       const ea = e as any;
+      const effectivePlan = ea.subscriptionPlan ?? ea.plan?.subscriptionPlans?.find((sp: any) => sp.isDefault && sp.isActive) ?? null;
       return ({
       id: e.id,
       customerName: e.tenant?.name ?? '—',
@@ -88,7 +95,9 @@ export class EngagementsService {
       startDate: e.startDate,
       endDate: e.endDate,
       installmentCount: e._count.installments,
-      proformaCount: e._count.proformas,
+      subscriptionPlanId: ea.subscriptionPlanId ?? effectivePlan?.id ?? null,
+      subscriptionPlanName: effectivePlan?.name ?? null,
+      proformaCount: new Set([...e.proformas.map(p => p.id), ...e.proformaItems.map(i => i.proformaId)]).size,
       createdAt: e.createdAt,
       });
     });
@@ -99,11 +108,13 @@ export class EngagementsService {
       where: { id },
       include: {
         tenant: true,
-        plan: true,
+        plan: { include: { subscriptionPlans: true } },
+        subscriptionPlan: true,
         installments: {
           include: { proforma: { select: { id: true, proformaNumber: true, status: true } } },
           orderBy: { installmentNumber: 'asc' },
         },
+        proformaItems: { select: { proforma: { include: { invoice: true } } } },
         proformas: {
           include: { invoice: true },
           orderBy: { createdAt: 'desc' },
@@ -112,6 +123,9 @@ export class EngagementsService {
     });
     if (!e) throw new NotFoundException('Engagement not found.');
     const ea = e as any;
+    const effectivePlan = ea.subscriptionPlan ?? ea.plan?.subscriptionPlans?.find((sp: any) => sp.isDefault && sp.isActive) ?? null;
+    const linked = new Map(e.proformas.map(p => [p.id, p]));
+    for (const { proforma } of e.proformaItems) linked.set(proforma.id, proforma);
 
     return {
       id: e.id,
@@ -120,6 +134,17 @@ export class EngagementsService {
       planId: ea.planId,
       planName: ea.plan?.name ?? '—',
       planCode: ea.plan?.code ?? '—',
+      subscriptionPlanId: ea.subscriptionPlanId ?? effectivePlan?.id ?? null,
+      subscriptionPlan: effectivePlan ? {
+        id: effectivePlan.id,
+        name: effectivePlan.name,
+        baseRate: Number(effectivePlan.baseRate),
+        billingCycle: effectivePlan.billingCycle,
+        pricingBasis: effectivePlan.pricingBasis,
+        gstRate: effectivePlan.gstRate != null ? Number(effectivePlan.gstRate) : null,
+        dueDays: effectivePlan.dueDays,
+        isDefault: effectivePlan.isDefault,
+      } : null,
       billingOptionId: e.billingOptionId,
       pricingBasis: (e as any).pricingBasis,
       unitDescription: (e as any).unitDescription ?? null,
@@ -147,7 +172,7 @@ export class EngagementsService {
         notes: inst.notes,
         proforma: inst.proforma ?? null,
       })),
-      proformas: e.proformas.map((p) => ({
+      proformas: [...linked.values()].sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime()).map((p) => ({
         id: p.id,
         proformaNumber: p.proformaNumber,
         billingPeriod: p.billingPeriod,
@@ -166,6 +191,14 @@ export class EngagementsService {
     const plan = await this.prisma.billingPlan.findUnique({ where: { id: input.planId } });
     if (!plan) throw new NotFoundException('Catalog item not found.');
     if (!plan.isActive) throw new BadRequestException('The catalog item is not active.');
+
+    // Validate subscription plan if provided
+    if (input.subscriptionPlanId) {
+      const sp = await this.prisma.subscriptionPlan.findUnique({ where: { id: input.subscriptionPlanId } });
+      if (!sp || !sp.isActive || sp.planId !== plan.id) {
+        throw new BadRequestException('Subscription plan does not belong to the selected product/service.');
+      }
+    }
 
     // Validate billing option if provided
     if (input.billingOptionId) {
@@ -236,6 +269,7 @@ export class EngagementsService {
         data: {
           tenantId: input.tenantId ?? null,
           planId: input.planId,
+          subscriptionPlanId: input.subscriptionPlanId ?? null,
           billingOptionId: input.billingOptionId ?? null,
           pricingBasis: input.pricingBasis,
           unitDescription: input.unitDescription?.trim() || null,
@@ -284,8 +318,8 @@ export class EngagementsService {
         const schedule = input.customPaymentSchedule;
         if (schedule && schedule.length > 0) {
           const totalGross = round2(agreedRate * quantity);
-          const scheduleTotal = round2(schedule.reduce((s, e) => s + Number(e.amount), 0));
-          if (Math.abs(scheduleTotal - totalGross) > 0.02) {
+          const scheduleTotal = round2(schedule.reduce((s, e) => s + round2(Number(e.amount)), 0));
+          if (scheduleTotal !== totalGross) {
             throw new BadRequestException(
               `Payment schedule total (${scheduleTotal}) must equal agreed total (${totalGross}).`,
             );
@@ -422,7 +456,7 @@ export class EngagementsService {
         continue;
       }
       const existing = await this.prisma.proformaInvoice.findFirst({
-        where: { engagementId: e.id, billingPeriod, status: { notIn: ['CANCELLED', 'SUPERSEDED'] } },
+        where: { OR: [{ engagementId: e.id }, { items: { some: { engagementId: e.id } } }], billingPeriod, status: { notIn: ['CANCELLED', 'SUPERSEDED'] } },
       });
       if (existing) {
         results.push({ engagementId: e.id, proformaId: null, skipped: `Already billed: ${existing.proformaNumber}` });
@@ -435,14 +469,17 @@ export class EngagementsService {
   }
 
   private buildInstallmentAmounts(total: number, count: number, custom?: number[] | null): number[] {
-    if (custom && custom.length === count) {
-      const sum = round2(custom.reduce((a, b) => a + b, 0));
-      if (Math.abs(sum - total) > 0.01) {
+    if (custom?.length) {
+      if (custom.length !== count) throw new BadRequestException('Provide an amount for each installment.');
+      const amounts = custom.map((value) => positiveMoney(value, 'Installment amount'));
+      const sum = round2(amounts.reduce((a, b) => a + b, 0));
+      if (sum !== total) {
         throw new BadRequestException(`Custom installment amounts must sum to the total (${total}).`);
       }
-      return custom.map((a) => round2(a));
+      return amounts;
     }
-    const each = round2(Math.floor((total * 100) / count) / 100);
+    const each = Math.floor(Math.round(total * 100) / count) / 100;
+    if (each <= 0) throw new BadRequestException('Each installment must be at least 0.01.');
     const amounts = Array(count - 1).fill(each);
     amounts.push(round2(total - each * (count - 1)));
     return amounts;

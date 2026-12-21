@@ -55,39 +55,57 @@ export class TenantsService {
           take: 1,
           orderBy: { createdAt: 'desc' },
         },
+        engagements: {
+          where: { status: 'ACTIVE', tenantId: { not: null } },
+          include: { plan: true },
+          take: 1,
+          orderBy: { startDate: 'desc' },
+        },
         invoices: { where: { status: { not: 'CANCELLED' } }, select: { balanceDue: true } },
         customerCategory: true,
       },
     });
 
-    return tenants.map((tenant) => ({
-      id: tenant.id,
-      code: tenant.code,
-      name: tenant.name,
-      status: tenant.status,
-      city: tenant.city,
-      state: tenant.state,
-      gstin: tenant.gstin,
-      customerCategory: tenant.customerCategory
-        ? { id: tenant.customerCategory.id, name: tenant.customerCategory.name }
-        : null,
-      primaryContact: tenant.contacts[0]
+    return tenants.map((tenant) => {
+      const sub = tenant.subscriptions[0];
+      const eng = tenant.engagements[0];
+      const activeSubscription = sub
         ? {
-            name: tenant.contacts[0].name,
-            email: tenant.contacts[0].email,
-            phone: tenant.contacts[0].phone,
+            planName: sub.plan.name,
+            studentCount: sub.currentStudentCount,
+            ratePerStudent: sub.ratePerStudent,
           }
-        : null,
-      activeSubscription: tenant.subscriptions[0]
-        ? {
-            planName: tenant.subscriptions[0].plan.name,
-            studentCount: tenant.subscriptions[0].currentStudentCount,
-            ratePerStudent: tenant.subscriptions[0].ratePerStudent,
-          }
-        : null,
-      outstandingBalance: tenant.invoices.reduce((sum, inv) => sum + Number(inv.balanceDue), 0),
-      createdAt: tenant.createdAt,
-    }));
+        : eng
+          ? {
+              planName: eng.plan.name,
+              studentCount: eng.quantity,
+              ratePerStudent: Number(eng.agreedRate),
+            }
+          : null;
+
+      return {
+        id: tenant.id,
+        code: tenant.code,
+        name: tenant.name,
+        status: tenant.status,
+        city: tenant.city,
+        state: tenant.state,
+        gstin: tenant.gstin,
+        customerCategory: tenant.customerCategory
+          ? { id: tenant.customerCategory.id, name: tenant.customerCategory.name }
+          : null,
+        primaryContact: tenant.contacts[0]
+          ? {
+              name: tenant.contacts[0].name,
+              email: tenant.contacts[0].email,
+              phone: tenant.contacts[0].phone,
+            }
+          : null,
+        activeSubscription,
+        outstandingBalance: tenant.invoices.reduce((sum, inv) => sum + Number(inv.balanceDue), 0),
+        createdAt: tenant.createdAt,
+      };
+    });
   }
 
   async getOverview() {
