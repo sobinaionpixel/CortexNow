@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
+import { createHash, randomBytes } from 'node:crypto';
 import { PasswordHasher } from '@nestjs/authentication';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { MailService } from '../emails/mail.service.js';
 
 export interface AuthUser {
   id: string;
@@ -17,6 +19,7 @@ export class CredentialsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwordHasher: PasswordHasher,
+    private readonly mail: MailService,
   ) {}
 
   /** The signed-in user, or null for a wrong password, unknown email, inactive or locked account. */
@@ -61,6 +64,28 @@ export class CredentialsService {
     const user = await this.prisma.adminUser.findUnique({ where: { id: userId } });
     if (!user || !(await this.passwordHasher.verify(currentPassword, user.passwordHash))) return false;
     await this.prisma.adminUser.update({ where: { id: userId }, data: { passwordHash: await this.passwordHasher.hash(newPassword) } });
+    return true;
+  }
+
+  async requestPasswordReset(email: string) {
+    const user = await this.prisma.adminUser.findUnique({ where: { email } });
+    if (!user || !user.isActive) return;
+    const raw = randomBytes(32).toString('hex');
+    const tokenHash = createHash('sha256').update(raw).digest('hex');
+    await this.prisma.passwordResetToken.deleteMany({ where: { adminUserId: user.id, usedAt: null } });
+    await this.prisma.passwordResetToken.create({ data: { adminUserId: user.id, tokenHash, expiresAt: new Date(Date.now() + 30 * 60_000) } });
+    const url = `${process.env.FRONTEND_URL ?? 'http://localhost:3001'}/reset-password?token=${raw}`;
+    await this.mail.send({ type: 'OTHER', toEmail: user.email, subject: 'Reset your CortexNow password', body: `Use this link to reset your password: ${url}\n\nThis link expires in 30 minutes.` });
+  }
+
+  async resetPassword(rawToken: string, newPassword: string) {
+    const tokenHash = createHash('sha256').update(rawToken).digest('hex');
+    const token = await this.prisma.passwordResetToken.findUnique({ where: { tokenHash } });
+    if (!token || token.usedAt || token.expiresAt.getTime() <= Date.now()) return false;
+    await this.prisma.$transaction([
+      this.prisma.adminUser.update({ where: { id: token.adminUserId }, data: { passwordHash: await this.passwordHasher.hash(newPassword), failedLoginCount: 0, lockedUntil: null } }),
+      this.prisma.passwordResetToken.update({ where: { id: token.id }, data: { usedAt: new Date() } }),
+    ]);
     return true;
   }
 }

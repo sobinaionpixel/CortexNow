@@ -6,8 +6,8 @@ generator client {
 }
 
 datasource db {
-  provider = "mysql"
-  url      = env("DATABASE_URL")
+  provider          = "mysql"
+  url               = env("DATABASE_URL")
   shadowDatabaseUrl = env("SHADOW_DATABASE_URL")
 }
 
@@ -15,6 +15,7 @@ datasource db {
 
 enum AdminRole {
   SUPER_ADMIN
+  BUSINESS_OWNER
 }
 
 enum TenantStatus {
@@ -211,11 +212,14 @@ model AdminUser {
   lastLoginAt      DateTime? @map("last_login_at") @db.DateTime(3)
   createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+  tenantId         String?   @map("tenant_id") @db.Char(36)
+  tenant           Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
 
   sessions             AdminSession[]
   passwordResetTokens  PasswordResetToken[]
   countChanges         SubscriptionCountChange[] @relation("CountChangeChangedBy")
   countChangesDecided  SubscriptionCountChange[] @relation("CountChangeDecidedBy")
+  tenantFeatures       TenantFeature[]
   proformasCreated     ProformaInvoice[]         @relation("ProformaCreatedBy")
   proformasConfirmed   ProformaInvoice[]         @relation("ProformaConfirmedBy")
   discountsRequested   DiscountApproval[]        @relation("DiscountRequestedBy")
@@ -287,18 +291,18 @@ model BillingAccount {
   createdAt       DateTime           @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt       DateTime           @updatedAt @map("updated_at") @db.DateTime(3)
 
-  tenants        Tenant[]
-  contacts       TenantContact[]
-  proformas      ProformaInvoice[]
-  invoices       Invoice[]
-  creditNotes    CreditNote[]
-  payments       Payment[]
-  creditEntries  AccountCreditEntry[]
-  receipts       Receipt[]
-  accessTokens   InvoiceAccessToken[]
-  files          StoredFile[]
-  emailLogs      EmailLog[]
-  auditLogs      AuditLog[]
+  tenants       Tenant[]
+  contacts      TenantContact[]
+  proformas     ProformaInvoice[]
+  invoices      Invoice[]
+  creditNotes   CreditNote[]
+  payments      Payment[]
+  creditEntries AccountCreditEntry[]
+  receipts      Receipt[]
+  accessTokens  InvoiceAccessToken[]
+  files         StoredFile[]
+  emailLogs     EmailLog[]
+  auditLogs     AuditLog[]
 
   @@index([status])
   @@index([accountType])
@@ -307,45 +311,48 @@ model BillingAccount {
 }
 
 model Tenant {
-  id               String       @id @default(uuid()) @db.Char(36)
-  billingAccountId String       @map("billing_account_id") @db.Char(36)
-  billedSeparately Boolean      @default(false) @map("billed_separately")
-  code             String       @unique @db.VarChar(30)
-  name             String       @db.VarChar(200)
-  legalName        String?      @map("legal_name") @db.VarChar(200)
-  status           TenantStatus @default(ACTIVE)
-  addressLine1     String?      @map("address_line1") @db.VarChar(255)
-  addressLine2     String?      @map("address_line2") @db.VarChar(255)
-  city             String?      @db.VarChar(100)
-  state            String?      @db.VarChar(100)
-  stateCode        String?      @map("state_code") @db.VarChar(2)
-  postalCode       String?      @map("postal_code") @db.VarChar(10)
-  country          String       @default("IN") @db.VarChar(2)
-  gstin            String?      @db.VarChar(15)
-  pan              String?      @db.VarChar(10)
-  cortexReference  String?      @map("cortex_reference") @db.VarChar(100)
-  notes            String?      @db.Text
-  customerCategoryId String?   @map("customer_category_id") @db.Char(36)
-  createdAt        DateTime     @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt        DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
+  id                 String          @id @default(uuid()) @db.Char(36)
+  billingAccountId   String          @map("billing_account_id") @db.Char(36)
+  billedSeparately   Boolean         @default(false) @map("billed_separately")
+  code               String          @unique @db.VarChar(30)
+  name               String          @db.VarChar(200)
+  legalName          String?         @map("legal_name") @db.VarChar(200)
+  status             TenantStatus    @default(ACTIVE)
+  addressLine1       String?         @map("address_line1") @db.VarChar(255)
+  addressLine2       String?         @map("address_line2") @db.VarChar(255)
+  city               String?         @db.VarChar(100)
+  state              String?         @db.VarChar(100)
+  stateCode          String?         @map("state_code") @db.VarChar(2)
+  postalCode         String?         @map("postal_code") @db.VarChar(10)
+  country            String          @default("IN") @db.VarChar(2)
+  gstin              String?         @db.VarChar(15)
+  pan                String?         @db.VarChar(10)
+  cortexReference    String?         @map("cortex_reference") @db.VarChar(100)
+  notes              String?         @db.Text
+  ownerUsers         AdminUser[]
+  features           TenantFeature[]
+  roleTemplates      RoleTemplate[]
+  customerCategoryId String?         @map("customer_category_id") @db.Char(36)
+  createdAt          DateTime        @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt          DateTime        @updatedAt @map("updated_at") @db.DateTime(3)
 
-  billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
+  billingAccount   BillingAccount    @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
   customerCategory CustomerCategory? @relation(fields: [customerCategoryId], references: [id], onDelete: SetNull)
 
-  contacts       TenantContact[]
-  subscriptions  Subscription[]
-  proformas      ProformaInvoice[]
+  contacts        TenantContact[]
+  subscriptions   Subscription[]
+  proformas       ProformaInvoice[]
   proformaSchools ProformaSchool[]
-  invoices       Invoice[]
-  invoiceSchools InvoiceSchool[]
-  creditNotes    CreditNote[]
-  payments       Payment[]
-  receipts       Receipt[]
-  accessTokens   InvoiceAccessToken[]
-  files          StoredFile[]
-  emailLogs      EmailLog[]
-  auditLogs      AuditLog[]
-  engagements    ProductEngagement[]
+  invoices        Invoice[]
+  invoiceSchools  InvoiceSchool[]
+  creditNotes     CreditNote[]
+  payments        Payment[]
+  receipts        Receipt[]
+  accessTokens    InvoiceAccessToken[]
+  files           StoredFile[]
+  emailLogs       EmailLog[]
+  auditLogs       AuditLog[]
+  engagements     ProductEngagement[]
 
   @@index([billingAccountId])
   @@index([status])
@@ -364,6 +371,58 @@ model CustomerCategory {
   tenants Tenant[]
 
   @@map("customer_categories")
+}
+
+model Feature {
+  id          String          @id @default(uuid()) @db.Char(36)
+  key         String          @unique @db.VarChar(80)
+  name        String          @db.VarChar(150)
+  description String?         @db.VarChar(255)
+  tenants     TenantFeature[]
+}
+
+model TenantFeature {
+  id          String     @id @default(uuid()) @db.Char(36)
+  tenantId    String     @map("tenant_id") @db.Char(36)
+  featureId   String     @map("feature_id") @db.Char(36)
+  enabled     Boolean    @default(false)
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  feature     Feature    @relation(fields: [featureId], references: [id], onDelete: Cascade)
+  adminUser   AdminUser? @relation(fields: [adminUserId], references: [id])
+  adminUserId String?    @db.Char(36)
+
+  @@unique([tenantId, featureId])
+  @@index([tenantId])
+}
+
+model Page {
+  id          String              @id @default(uuid()) @db.Char(36)
+  key         String              @unique @db.VarChar(80)
+  name        String              @db.VarChar(150)
+  route       String              @db.VarChar(255)
+  section     String              @db.VarChar(100)
+  permissions RolePagePermission[]
+}
+
+model RoleTemplate {
+  id          String              @id @default(uuid()) @db.Char(36)
+  tenantId    String              @map("tenant_id") @db.Char(36)
+  name        String              @db.VarChar(150)
+  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  permissions RolePagePermission[]
+  @@unique([tenantId, name])
+  @@index([tenantId])
+}
+
+model RolePagePermission {
+  id             String       @id @default(uuid()) @db.Char(36)
+  roleTemplateId String       @map("role_template_id") @db.Char(36)
+  pageId         String       @map("page_id") @db.Char(36)
+  canView        Boolean      @default(false) @map("can_view")
+  roleTemplate   RoleTemplate @relation(fields: [roleTemplateId], references: [id], onDelete: Cascade)
+  page           Page         @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  @@unique([roleTemplateId, pageId])
+  @@index([roleTemplateId])
 }
 
 model TenantContact {
@@ -414,22 +473,22 @@ model BillingPlan {
 }
 
 model SubscriptionPlan {
-  id                   String       @id @default(uuid()) @db.Char(36)
-  planId               String       @map("plan_id") @db.Char(36)
-  name                 String       @db.VarChar(150)
-  description          String?      @db.Text
-  pricingBasis         String       @default("FIXED_AMOUNT") @map("pricing_basis") @db.VarChar(30)
-  billingCycle         BillingCycle @map("billing_cycle")
-  customIntervalMonths Int?         @map("custom_interval_months")
-  installmentCount     Int?         @map("installment_count")
-  baseRate             Decimal      @map("base_rate") @db.Decimal(14, 2)
-  gstRate              Decimal?     @map("gst_rate") @db.Decimal(5, 2)
-  dueDays              Int          @default(15) @map("due_days")
-  defaultPaymentSchedule Json?      @map("default_payment_schedule")
-  isDefault            Boolean      @default(false) @map("is_default")
-  isActive             Boolean      @default(true) @map("is_active")
-  createdAt            DateTime     @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt            DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
+  id                     String       @id @default(uuid()) @db.Char(36)
+  planId                 String       @map("plan_id") @db.Char(36)
+  name                   String       @db.VarChar(150)
+  description            String?      @db.Text
+  pricingBasis           String       @default("FIXED_AMOUNT") @map("pricing_basis") @db.VarChar(30)
+  billingCycle           BillingCycle @map("billing_cycle")
+  customIntervalMonths   Int?         @map("custom_interval_months")
+  installmentCount       Int?         @map("installment_count")
+  baseRate               Decimal      @map("base_rate") @db.Decimal(14, 2)
+  gstRate                Decimal?     @map("gst_rate") @db.Decimal(5, 2)
+  dueDays                Int          @default(15) @map("due_days")
+  defaultPaymentSchedule Json?        @map("default_payment_schedule")
+  isDefault              Boolean      @default(false) @map("is_default")
+  isActive               Boolean      @default(true) @map("is_active")
+  createdAt              DateTime     @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt              DateTime     @updatedAt @map("updated_at") @db.DateTime(3)
 
   plan        BillingPlan         @relation(fields: [planId], references: [id], onDelete: Cascade)
   engagements ProductEngagement[]
@@ -439,22 +498,22 @@ model SubscriptionPlan {
 }
 
 model Subscription {
-  id                 String             @id @default(uuid()) @db.Char(36)
-  tenantId           String             @map("tenant_id") @db.Char(36)
-  planId             String             @map("plan_id") @db.Char(36)
-  agreementReference String?            @map("agreement_reference") @db.VarChar(100)
-  agreementStart     DateTime           @map("agreement_start") @db.Date
-  agreementEnd       DateTime           @map("agreement_end") @db.Date
-  billingCycle       BillingCycle       @default(MONTHLY) @map("billing_cycle")
-  customIntervalMonths Int?             @map("custom_interval_months")
-  agreedStudentCount Int                @map("agreed_student_count")
-  currentStudentCount Int               @map("current_student_count")
-  ratePerStudent     Decimal            @map("rate_per_student") @db.Decimal(10, 2)
-  status             SubscriptionStatus @default(DRAFT)
-  activeKey          String?            @unique @map("active_key") @db.Char(36)
-  notes              String?            @db.Text
-  createdAt          DateTime           @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt          DateTime           @updatedAt @map("updated_at") @db.DateTime(3)
+  id                   String             @id @default(uuid()) @db.Char(36)
+  tenantId             String             @map("tenant_id") @db.Char(36)
+  planId               String             @map("plan_id") @db.Char(36)
+  agreementReference   String?            @map("agreement_reference") @db.VarChar(100)
+  agreementStart       DateTime           @map("agreement_start") @db.Date
+  agreementEnd         DateTime           @map("agreement_end") @db.Date
+  billingCycle         BillingCycle       @default(MONTHLY) @map("billing_cycle")
+  customIntervalMonths Int?               @map("custom_interval_months")
+  agreedStudentCount   Int                @map("agreed_student_count")
+  currentStudentCount  Int                @map("current_student_count")
+  ratePerStudent       Decimal            @map("rate_per_student") @db.Decimal(10, 2)
+  status               SubscriptionStatus @default(DRAFT)
+  activeKey            String?            @unique @map("active_key") @db.Char(36)
+  notes                String?            @db.Text
+  createdAt            DateTime           @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt            DateTime           @updatedAt @map("updated_at") @db.DateTime(3)
 
   tenant Tenant      @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   plan   BillingPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
@@ -485,10 +544,10 @@ model SubscriptionCountChange {
   decisionNote   String?          @map("decision_note") @db.VarChar(500)
   createdAt      DateTime         @default(now()) @map("created_at") @db.DateTime(3)
 
-  engagement ProductEngagement? @relation(fields: [engagementId], references: [id], onDelete: Restrict)
-  subscription Subscription? @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
-  changedBy    AdminUser    @relation("CountChangeChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
-  decidedBy    AdminUser?   @relation("CountChangeDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
+  engagement   ProductEngagement? @relation(fields: [engagementId], references: [id], onDelete: Restrict)
+  subscription Subscription?      @relation(fields: [subscriptionId], references: [id], onDelete: Restrict)
+  changedBy    AdminUser          @relation("CountChangeChangedBy", fields: [changedById], references: [id], onDelete: Restrict)
+  decidedBy    AdminUser?         @relation("CountChangeDecidedBy", fields: [decidedById], references: [id], onDelete: Restrict)
 
   @@index([engagementId, createdAt])
   @@index([subscriptionId, createdAt])
@@ -527,14 +586,14 @@ model ProformaInvoice {
   createdAt             DateTime       @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt             DateTime       @updatedAt @map("updated_at") @db.DateTime(3)
 
-  billingAccount        BillingAccount      @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
-  tenant                Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  plan                  BillingPlan?        @relation(fields: [planId], references: [id], onDelete: Restrict)
-  engagement            ProductEngagement?  @relation(fields: [engagementId], references: [id], onDelete: Restrict)
-  installmentSchedule   InstallmentSchedule? @relation(fields: [installmentScheduleId], references: [id], onDelete: Restrict)
-  createdBy             AdminUser           @relation("ProformaCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  confirmedBy           AdminUser?          @relation("ProformaConfirmedBy", fields: [confirmedById], references: [id], onDelete: Restrict)
-  pdfFile               StoredFile?         @relation(fields: [pdfFileId], references: [id], onDelete: Restrict)
+  billingAccount      BillingAccount       @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
+  tenant              Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  plan                BillingPlan?         @relation(fields: [planId], references: [id], onDelete: Restrict)
+  engagement          ProductEngagement?   @relation(fields: [engagementId], references: [id], onDelete: Restrict)
+  installmentSchedule InstallmentSchedule? @relation(fields: [installmentScheduleId], references: [id], onDelete: Restrict)
+  createdBy           AdminUser            @relation("ProformaCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  confirmedBy         AdminUser?           @relation("ProformaConfirmedBy", fields: [confirmedById], references: [id], onDelete: Restrict)
+  pdfFile             StoredFile?          @relation(fields: [pdfFileId], references: [id], onDelete: Restrict)
 
   schools   ProformaSchool[]
   items     ProformaItem[]
@@ -577,11 +636,11 @@ model ProformaSchool {
 }
 
 model ProformaItem {
-  engagementId     String?         @map("engagement_id") @db.Char(36)
-  billingKey       String?         @unique @map("billing_key") @db.VarChar(90)
-  taxRate          Decimal?        @map("tax_rate") @db.Decimal(5, 2)
-  sacCode          String?         @map("sac_code") @db.VarChar(10)
-  engagement       ProductEngagement? @relation(fields: [engagementId], references: [id], onDelete: Restrict)
+  engagementId String?            @map("engagement_id") @db.Char(36)
+  billingKey   String?            @unique @map("billing_key") @db.VarChar(90)
+  taxRate      Decimal?           @map("tax_rate") @db.Decimal(5, 2)
+  sacCode      String?            @map("sac_code") @db.VarChar(10)
+  engagement   ProductEngagement? @relation(fields: [engagementId], references: [id], onDelete: Restrict)
 
   id               String          @id @default(uuid()) @db.Char(36)
   proformaId       String          @map("proforma_id") @db.Char(36)
@@ -630,45 +689,45 @@ model DiscountApproval {
 // ============================================================ FINAL INVOICES AND CREDIT NOTES
 
 model Invoice {
-  id                  String        @id @default(uuid()) @db.Char(36)
-  invoiceNumber       String?       @unique @map("invoice_number") @db.VarChar(16)
-  billingAccountId    String        @map("billing_account_id") @db.Char(36)
-  tenantId            String?       @map("tenant_id") @db.Char(36)
-  billingScope        BillingScope  @map("billing_scope")
-  proformaId          String        @unique @map("proforma_id") @db.Char(36)
-  billingPeriod       String        @map("billing_period") @db.VarChar(7)
-  periodStart         DateTime      @map("period_start") @db.Date
-  periodEnd           DateTime      @map("period_end") @db.Date
-  status              InvoiceStatus @default(DRAFT)
-  issueDate           DateTime?     @map("issue_date") @db.Date
-  dueDate             DateTime?     @map("due_date") @db.Date
-  grossAmount         Decimal       @map("gross_amount") @db.Decimal(12, 2)
-  discountAmount      Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
-  taxableAmount       Decimal       @map("taxable_amount") @db.Decimal(12, 2)
-  cgstAmount          Decimal       @default(0) @map("cgst_amount") @db.Decimal(12, 2)
-  sgstAmount          Decimal       @default(0) @map("sgst_amount") @db.Decimal(12, 2)
-  igstAmount          Decimal       @default(0) @map("igst_amount") @db.Decimal(12, 2)
-  totalAmount         Decimal       @map("total_amount") @db.Decimal(12, 2)
-  currency            String        @default("INR") @db.VarChar(3)
-  amountPaid          Decimal       @default(0) @map("amount_paid") @db.Decimal(12, 2)
-  amountCredited      Decimal       @default(0) @map("amount_credited") @db.Decimal(12, 2)
-  creditApplied       Decimal       @default(0) @map("credit_applied") @db.Decimal(12, 2)
-  balanceDue          Decimal       @map("balance_due") @db.Decimal(12, 2)
-  billToNameSnapshot  String        @map("bill_to_name_snapshot") @db.VarChar(200)
-  billToGstinSnapshot String?       @map("bill_to_gstin_snapshot") @db.VarChar(15)
-  billingAddressSnapshot Json?      @map("billing_address_snapshot")
-  sellerSnapshot      Json          @map("seller_snapshot")
-  placeOfSupply       String?       @map("place_of_supply") @db.VarChar(2)
-  sacCode             String?       @map("sac_code") @db.VarChar(10)
-  taxReviewedAt       DateTime?     @map("tax_reviewed_at") @db.DateTime(3)
-  taxReviewNote       String?       @map("tax_review_note") @db.VarChar(500)
-  pdfFileId           String?       @unique @map("pdf_file_id") @db.Char(36)
-  issuedById          String?       @map("issued_by_id") @db.Char(36)
-  issuedAt            DateTime?     @map("issued_at") @db.DateTime(3)
-  cancelledAt         DateTime?     @map("cancelled_at") @db.DateTime(3)
-  cancelReason        String?       @map("cancel_reason") @db.VarChar(500)
-  createdAt           DateTime      @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt           DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
+  id                     String        @id @default(uuid()) @db.Char(36)
+  invoiceNumber          String?       @unique @map("invoice_number") @db.VarChar(16)
+  billingAccountId       String        @map("billing_account_id") @db.Char(36)
+  tenantId               String?       @map("tenant_id") @db.Char(36)
+  billingScope           BillingScope  @map("billing_scope")
+  proformaId             String        @unique @map("proforma_id") @db.Char(36)
+  billingPeriod          String        @map("billing_period") @db.VarChar(7)
+  periodStart            DateTime      @map("period_start") @db.Date
+  periodEnd              DateTime      @map("period_end") @db.Date
+  status                 InvoiceStatus @default(DRAFT)
+  issueDate              DateTime?     @map("issue_date") @db.Date
+  dueDate                DateTime?     @map("due_date") @db.Date
+  grossAmount            Decimal       @map("gross_amount") @db.Decimal(12, 2)
+  discountAmount         Decimal       @default(0) @map("discount_amount") @db.Decimal(12, 2)
+  taxableAmount          Decimal       @map("taxable_amount") @db.Decimal(12, 2)
+  cgstAmount             Decimal       @default(0) @map("cgst_amount") @db.Decimal(12, 2)
+  sgstAmount             Decimal       @default(0) @map("sgst_amount") @db.Decimal(12, 2)
+  igstAmount             Decimal       @default(0) @map("igst_amount") @db.Decimal(12, 2)
+  totalAmount            Decimal       @map("total_amount") @db.Decimal(12, 2)
+  currency               String        @default("INR") @db.VarChar(3)
+  amountPaid             Decimal       @default(0) @map("amount_paid") @db.Decimal(12, 2)
+  amountCredited         Decimal       @default(0) @map("amount_credited") @db.Decimal(12, 2)
+  creditApplied          Decimal       @default(0) @map("credit_applied") @db.Decimal(12, 2)
+  balanceDue             Decimal       @map("balance_due") @db.Decimal(12, 2)
+  billToNameSnapshot     String        @map("bill_to_name_snapshot") @db.VarChar(200)
+  billToGstinSnapshot    String?       @map("bill_to_gstin_snapshot") @db.VarChar(15)
+  billingAddressSnapshot Json?         @map("billing_address_snapshot")
+  sellerSnapshot         Json          @map("seller_snapshot")
+  placeOfSupply          String?       @map("place_of_supply") @db.VarChar(2)
+  sacCode                String?       @map("sac_code") @db.VarChar(10)
+  taxReviewedAt          DateTime?     @map("tax_reviewed_at") @db.DateTime(3)
+  taxReviewNote          String?       @map("tax_review_note") @db.VarChar(500)
+  pdfFileId              String?       @unique @map("pdf_file_id") @db.Char(36)
+  issuedById             String?       @map("issued_by_id") @db.Char(36)
+  issuedAt               DateTime?     @map("issued_at") @db.DateTime(3)
+  cancelledAt            DateTime?     @map("cancelled_at") @db.DateTime(3)
+  cancelReason           String?       @map("cancel_reason") @db.VarChar(500)
+  createdAt              DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt              DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
 
   billingAccount BillingAccount  @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
   tenant         Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
@@ -766,12 +825,12 @@ model CreditNote {
   createdAt        DateTime         @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt        DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
 
-  billingAccount BillingAccount  @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
-  tenant         Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  invoice        Invoice         @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
-  invoiceSchool  InvoiceSchool?  @relation(fields: [invoiceSchoolId], references: [id], onDelete: Restrict)
-  issuedBy       AdminUser?      @relation(fields: [issuedById], references: [id], onDelete: Restrict)
-  pdfFile        StoredFile?     @relation(fields: [pdfFileId], references: [id], onDelete: Restrict)
+  billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
+  tenant         Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invoice        Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  invoiceSchool  InvoiceSchool? @relation(fields: [invoiceSchoolId], references: [id], onDelete: Restrict)
+  issuedBy       AdminUser?     @relation(fields: [issuedById], references: [id], onDelete: Restrict)
+  pdfFile        StoredFile?    @relation(fields: [pdfFileId], references: [id], onDelete: Restrict)
 
   creditEntries AccountCreditEntry[]
   emailLogs     EmailLog[]
@@ -808,33 +867,33 @@ model PaymentMethod {
 }
 
 model Payment {
-  id                   String        @id @default(uuid()) @db.Char(36)
-  billingAccountId     String        @map("billing_account_id") @db.Char(36)
-  tenantId             String?       @map("tenant_id") @db.Char(36)
-  invoiceId            String?       @map("invoice_id") @db.Char(36)
-  paymentMethodId      String?       @map("payment_method_id") @db.Char(36)
-  status               PaymentStatus @default(SUBMITTED)
-  amountSubmitted      Decimal       @map("amount_submitted") @db.Decimal(12, 2)
-  amountVerified       Decimal?      @map("amount_verified") @db.Decimal(12, 2)
-  paymentDate          DateTime      @map("payment_date") @db.Date
-  transactionRef       String        @map("transaction_ref") @db.VarChar(100)
-  payerName            String?       @map("payer_name") @db.VarChar(150)
-  payerNote            String?       @map("payer_note") @db.VarChar(500)
-  proofFileId          String?       @unique @map("proof_file_id") @db.Char(36)
-  isDuplicateRef       Boolean       @default(false) @map("is_duplicate_ref")
-  hasAmountMismatch    Boolean       @default(false) @map("has_amount_mismatch")
-  approvedRefKey       String?       @unique @map("approved_ref_key") @db.VarChar(150)
-  idempotencyKey       String?       @unique @map("idempotency_key") @db.VarChar(100)
-  submittedIp          String?       @map("submitted_ip") @db.VarChar(45)
-  submittedViaTokenId  String?       @map("submitted_via_token_id") @db.Char(36)
-  submittedAt          DateTime      @default(now()) @map("submitted_at") @db.DateTime(3)
-  updatedAt            DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
+  id                  String        @id @default(uuid()) @db.Char(36)
+  billingAccountId    String        @map("billing_account_id") @db.Char(36)
+  tenantId            String?       @map("tenant_id") @db.Char(36)
+  invoiceId           String?       @map("invoice_id") @db.Char(36)
+  paymentMethodId     String?       @map("payment_method_id") @db.Char(36)
+  status              PaymentStatus @default(SUBMITTED)
+  amountSubmitted     Decimal       @map("amount_submitted") @db.Decimal(12, 2)
+  amountVerified      Decimal?      @map("amount_verified") @db.Decimal(12, 2)
+  paymentDate         DateTime      @map("payment_date") @db.Date
+  transactionRef      String        @map("transaction_ref") @db.VarChar(100)
+  payerName           String?       @map("payer_name") @db.VarChar(150)
+  payerNote           String?       @map("payer_note") @db.VarChar(500)
+  proofFileId         String?       @unique @map("proof_file_id") @db.Char(36)
+  isDuplicateRef      Boolean       @default(false) @map("is_duplicate_ref")
+  hasAmountMismatch   Boolean       @default(false) @map("has_amount_mismatch")
+  approvedRefKey      String?       @unique @map("approved_ref_key") @db.VarChar(150)
+  idempotencyKey      String?       @unique @map("idempotency_key") @db.VarChar(100)
+  submittedIp         String?       @map("submitted_ip") @db.VarChar(45)
+  submittedViaTokenId String?       @map("submitted_via_token_id") @db.Char(36)
+  submittedAt         DateTime      @default(now()) @map("submitted_at") @db.DateTime(3)
+  updatedAt           DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
 
-  billingAccount  BillingAccount       @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
-  tenant          Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  invoice         Invoice?             @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
-  paymentMethod   PaymentMethod?       @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
-  proofFile       StoredFile?          @relation(fields: [proofFileId], references: [id], onDelete: Restrict)
+  billingAccount    BillingAccount      @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
+  tenant            Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  invoice           Invoice?            @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  paymentMethod     PaymentMethod?      @relation(fields: [paymentMethodId], references: [id], onDelete: Restrict)
+  proofFile         StoredFile?         @relation(fields: [proofFileId], references: [id], onDelete: Restrict)
   submittedViaToken InvoiceAccessToken? @relation(fields: [submittedViaTokenId], references: [id], onDelete: Restrict)
 
   verifications PaymentVerification[]
@@ -913,20 +972,20 @@ model AccountCreditEntry {
 }
 
 model Receipt {
-  id               String    @id @default(uuid()) @db.Char(36)
+  id                    String    @id @default(uuid()) @db.Char(36)
   receiptNumber         String    @unique @map("receipt_number") @db.VarChar(40)
   originalReceiptNumber String?   @map("original_receipt_number") @db.VarChar(40)
   billingAccountId      String    @map("billing_account_id") @db.Char(36)
-  tenantId         String?   @map("tenant_id") @db.Char(36)
-  paymentId        String    @map("payment_id") @db.Char(36)
-  activePaymentKey String?   @unique @map("active_payment_key") @db.Char(36)
-  amountReceived   Decimal   @map("amount_received") @db.Decimal(12, 2)
-  receiptDate      DateTime  @map("receipt_date") @db.Date
-  pdfFileId        String?   @unique @map("pdf_file_id") @db.Char(36)
-  issuedById       String    @map("issued_by_id") @db.Char(36)
-  issuedAt         DateTime  @default(now()) @map("issued_at") @db.DateTime(3)
-  voidedAt         DateTime? @map("voided_at") @db.DateTime(3)
-  updatedAt        DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
+  tenantId              String?   @map("tenant_id") @db.Char(36)
+  paymentId             String    @map("payment_id") @db.Char(36)
+  activePaymentKey      String?   @unique @map("active_payment_key") @db.Char(36)
+  amountReceived        Decimal   @map("amount_received") @db.Decimal(12, 2)
+  receiptDate           DateTime  @map("receipt_date") @db.Date
+  pdfFileId             String?   @unique @map("pdf_file_id") @db.Char(36)
+  issuedById            String    @map("issued_by_id") @db.Char(36)
+  issuedAt              DateTime  @default(now()) @map("issued_at") @db.DateTime(3)
+  voidedAt              DateTime? @map("voided_at") @db.DateTime(3)
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
 
   billingAccount BillingAccount @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
   tenant         Tenant?        @relation(fields: [tenantId], references: [id], onDelete: Restrict)
@@ -989,17 +1048,17 @@ model InvoiceAccessToken {
 }
 
 model StoredFile {
-  id               String    @id @default(uuid()) @db.Char(36)
+  id               String   @id @default(uuid()) @db.Char(36)
   kind             FileKind
-  billingAccountId String?   @map("billing_account_id") @db.Char(36)
-  tenantId         String?   @map("tenant_id") @db.Char(36)
-  bucket           String    @db.VarChar(100)
-  objectKey        String    @unique @map("object_key") @db.VarChar(500)
-  fileName         String    @map("file_name") @db.VarChar(255)
-  mimeType         String    @map("mime_type") @db.VarChar(100)
-  sizeBytes        Int       @map("size_bytes")
-  sha256           String?   @db.Char(64)
-  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  billingAccountId String?  @map("billing_account_id") @db.Char(36)
+  tenantId         String?  @map("tenant_id") @db.Char(36)
+  bucket           String   @db.VarChar(100)
+  objectKey        String   @unique @map("object_key") @db.VarChar(500)
+  fileName         String   @map("file_name") @db.VarChar(255)
+  mimeType         String   @map("mime_type") @db.VarChar(100)
+  sizeBytes        Int      @map("size_bytes")
+  sha256           String?  @db.Char(64)
+  createdAt        DateTime @default(now()) @map("created_at") @db.DateTime(3)
 
   billingAccount BillingAccount? @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
   tenant         Tenant?         @relation(fields: [tenantId], references: [id], onDelete: Restrict)
@@ -1017,17 +1076,17 @@ model StoredFile {
 }
 
 model EmailTemplate {
-  id          String   @id @default(uuid()) @db.Char(36)
-  code        String   @unique @db.VarChar(100)
-  name        String   @db.VarChar(150)
-  description String?  @db.VarChar(500)
+  id          String    @id @default(uuid()) @db.Char(36)
+  code        String    @unique @db.VarChar(100)
+  name        String    @db.VarChar(150)
+  description String?   @db.VarChar(500)
   type        EmailType
-  subject     String   @db.VarChar(300)
-  body        String   @db.Text
+  subject     String    @db.VarChar(300)
+  body        String    @db.Text
   variables   Json
-  isActive    Boolean  @default(true) @map("is_active")
-  createdAt   DateTime @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt   DateTime @updatedAt @map("updated_at") @db.DateTime(3)
+  isActive    Boolean   @default(true) @map("is_active")
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt   DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
 
   @@map("email_templates")
 }
@@ -1119,23 +1178,23 @@ model Setting {
 // ============================================================ BILLING OPTIONS & ENGAGEMENTS
 
 model BillingOption {
-  id                        String        @id @default(uuid()) @db.Char(36)
-  planId                    String        @map("plan_id") @db.Char(36)
-  chargeType                ChargeType    @map("charge_type")
-  installmentCount          Int?          @map("installment_count")
-  installmentFrequency      BillingCycle? @map("installment_frequency")
-  installmentIntervalMonths Int?          @map("installment_interval_months")
-  billingCycle              BillingCycle? @map("billing_cycle")
-  subscriptionDurationMonths Int?         @map("subscription_duration_months")
-  customIntervalMonths      Int?          @map("custom_interval_months")
-  rate                      Decimal?      @db.Decimal(14, 2)
-  gstRate                   Decimal?      @map("gst_rate") @db.Decimal(5, 2)
-  isActive                  Boolean       @default(true) @map("is_active")
-  notes                     String?       @db.VarChar(500)
-  createdAt                 DateTime      @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt                 DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
+  id                         String        @id @default(uuid()) @db.Char(36)
+  planId                     String        @map("plan_id") @db.Char(36)
+  chargeType                 ChargeType    @map("charge_type")
+  installmentCount           Int?          @map("installment_count")
+  installmentFrequency       BillingCycle? @map("installment_frequency")
+  installmentIntervalMonths  Int?          @map("installment_interval_months")
+  billingCycle               BillingCycle? @map("billing_cycle")
+  subscriptionDurationMonths Int?          @map("subscription_duration_months")
+  customIntervalMonths       Int?          @map("custom_interval_months")
+  rate                       Decimal?      @db.Decimal(14, 2)
+  gstRate                    Decimal?      @map("gst_rate") @db.Decimal(5, 2)
+  isActive                   Boolean       @default(true) @map("is_active")
+  notes                      String?       @db.VarChar(500)
+  createdAt                  DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt                  DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
 
-  plan        BillingPlan           @relation(fields: [planId], references: [id], onDelete: Restrict)
+  plan        BillingPlan         @relation(fields: [planId], references: [id], onDelete: Restrict)
   engagements ProductEngagement[]
 
   @@index([planId])
@@ -1166,10 +1225,10 @@ model ProductEngagement {
   createdAt            DateTime         @default(now()) @map("created_at") @db.DateTime(3)
   updatedAt            DateTime         @updatedAt @map("updated_at") @db.DateTime(3)
 
-  tenant           Tenant?               @relation(fields: [tenantId], references: [id], onDelete: Restrict)
-  plan             BillingPlan           @relation(fields: [planId], references: [id], onDelete: Restrict)
-  subscriptionPlan SubscriptionPlan?     @relation(fields: [subscriptionPlanId], references: [id], onDelete: SetNull)
-  billingOption    BillingOption?        @relation(fields: [billingOptionId], references: [id], onDelete: Restrict)
+  tenant           Tenant?                   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  plan             BillingPlan               @relation(fields: [planId], references: [id], onDelete: Restrict)
+  subscriptionPlan SubscriptionPlan?         @relation(fields: [subscriptionPlanId], references: [id], onDelete: SetNull)
+  billingOption    BillingOption?            @relation(fields: [billingOptionId], references: [id], onDelete: Restrict)
   countChanges     SubscriptionCountChange[]
   proformaItems    ProformaItem[]
   installments     InstallmentSchedule[]
@@ -1183,17 +1242,17 @@ model ProductEngagement {
 }
 
 model InstallmentSchedule {
-  id                 String            @id @default(uuid()) @db.Char(36)
-  engagementId       String            @map("engagement_id") @db.Char(36)
-  installmentNumber  Int               @map("installment_number")
-  dueDate            DateTime          @map("due_date") @db.Date
-  amount             Decimal           @db.Decimal(14, 2)
-  status             InstallmentStatus @default(PENDING)
-  paidAt             DateTime?         @map("paid_at") @db.DateTime(3)
-  paidAmount         Decimal?          @map("paid_amount") @db.Decimal(14, 2)
-  notes              String?           @db.VarChar(300)
-  createdAt          DateTime          @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt          DateTime          @updatedAt @map("updated_at") @db.DateTime(3)
+  id                String            @id @default(uuid()) @db.Char(36)
+  engagementId      String            @map("engagement_id") @db.Char(36)
+  installmentNumber Int               @map("installment_number")
+  dueDate           DateTime          @map("due_date") @db.Date
+  amount            Decimal           @db.Decimal(14, 2)
+  status            InstallmentStatus @default(PENDING)
+  paidAt            DateTime?         @map("paid_at") @db.DateTime(3)
+  paidAmount        Decimal?          @map("paid_amount") @db.Decimal(14, 2)
+  notes             String?           @db.VarChar(300)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt         DateTime          @updatedAt @map("updated_at") @db.DateTime(3)
 
   engagement ProductEngagement @relation(fields: [engagementId], references: [id], onDelete: Cascade)
   proforma   ProformaInvoice?
@@ -1202,4 +1261,3 @@ model InstallmentSchedule {
   @@index([engagementId])
   @@map("installment_schedules")
 }
-
