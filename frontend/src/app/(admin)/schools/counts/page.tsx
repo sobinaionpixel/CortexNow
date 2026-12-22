@@ -111,14 +111,14 @@ export default function StudentCountsPage() {
                 { label: "Rate / user", render: (r) => formatCurrency(r.ratePerStudent), align: "right" },
                 { label: "Current amount", render: (r) => formatCurrency(r.currentAmount), align: "right" },
                 {
-                  label: "",
+                  label: "Action",
                   render: (r) => (
                     <Link href={`/schools/counts/${r.id}`}
                       className="rounded-md border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100">
                       + Add / revise count
                     </Link>
                   ),
-                  align: "right",
+                  align: "center",
                 },
               ]}
             />

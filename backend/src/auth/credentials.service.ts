@@ -56,6 +56,13 @@ export class CredentialsService {
     if (!found || !found.isActive) return null;
     return toAuthUser(found);
   }
+
+  async changePassword(userId: string, currentPassword: string, newPassword: string) {
+    const user = await this.prisma.adminUser.findUnique({ where: { id: userId } });
+    if (!user || !(await this.passwordHasher.verify(currentPassword, user.passwordHash))) return false;
+    await this.prisma.adminUser.update({ where: { id: userId }, data: { passwordHash: await this.passwordHasher.hash(newPassword) } });
+    return true;
+  }
 }
 
 function toAuthUser(user: { id: string; email: string; name: string; role: string }): AuthUser {

@@ -89,7 +89,7 @@ export default function FinalInvoicesPage() {
             filter={filter}
             columns={[
               { label: "Invoice #", render: (r) => r.invoiceNumber ?? "—" },
-              { label: "School", render: (r) => r.schoolName },
+              { label: "Customer", render: (r) => r.schoolName },
               { label: "Period", render: (r) => r.billingPeriod },
               { label: "Status", render: (r) => r.status },
               { label: "Due", render: (r) => formatDate(r.dueDate) },
@@ -117,7 +117,7 @@ export default function FinalInvoicesPage() {
                     </Link>
                   ),
                 },
-                { label: "School", render: (r) => r.schoolName },
+                { label: "Customer", render: (r) => r.schoolName },
                 { label: "Period", render: (r) => r.billingPeriod },
                 { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
                 { label: "Due", render: (r) => formatDate(r.dueDate) },

@@ -100,7 +100,7 @@ export default function PaymentVerificationPage() {
             rows={payments}
             filter={filter}
             columns={[
-              { label: "School", render: (r) => r.schoolName },
+              { label: "Customer", render: (r) => r.schoolName },
               { label: "Invoice", render: (r) => r.invoiceNumber },
               { label: "Ref", render: (r) => r.transactionRef },
               { label: "Payer", render: (r) => r.payerName ?? "—" },
@@ -121,7 +121,7 @@ export default function PaymentVerificationPage() {
               empty="Nothing waiting on verification."
               filter={filter}
               columns={[
-                { label: "School", render: (r) => r.schoolName },
+                { label: "Customer", render: (r) => r.schoolName },
                 { label: "Invoice", render: (r) => r.invoiceNumber },
                 { label: "Ref", render: (r) => r.transactionRef },
                 { label: "Payer", render: (r) => r.payerName ?? "—" },

@@ -27,6 +27,7 @@ interface InvoiceRow {
   status: string;
   totalAmount: number;
   balanceDue: number;
+  issueDate: string | null;
   dueDate: string | null;
   emailSent: boolean;
 }
@@ -222,13 +223,13 @@ function InvoiceManagementPage() {
                     </Link>
                   ),
                 },
-                { label: "School", render: (r) => r.schoolName },
-                { label: "Period", render: (r) => r.billingPeriod },
-                { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
+                { label: "Customer", render: (r) => r.schoolName },
+                { label: "Period", render: (r) => r.billingPeriod, align: "center" },
+                { label: "Status", render: (r) => <StatusBadge status={r.status} />, align: "center" },
                 { label: "Estimated total", render: (r) => formatCurrency(r.estimatedTotal), align: "right" },
                 {
                   label: "Email",
-                  align: "right",
+                  align: "center",
                   render: (r) =>
                     r.status === "GENERATED" ? (
                       <button
@@ -260,10 +261,11 @@ function InvoiceManagementPage() {
             filter={invoiceFilter}
             columns={[
               { label: "Invoice #", render: (r) => r.invoiceNumber ?? "—" },
-              { label: "School", render: (r) => r.schoolName },
-              { label: "Period", render: (r) => r.billingPeriod },
-              { label: "Status", render: (r) => r.status },
-              { label: "Due", render: (r) => formatDate(r.dueDate) },
+              { label: "Customer", render: (r) => r.schoolName },
+              { label: "Period", render: (r) => r.billingPeriod, align: "center" },
+              { label: "Status", render: (r) => r.status, align: "center" },
+              { label: "Generation date", render: (r) => formatDate(r.issueDate), align: "center" },
+              { label: "Due", render: (r) => formatDate(r.dueDate), align: "center" },
             ]}
           />
         </div>
@@ -312,10 +314,11 @@ function InvoiceManagementPage() {
                     </Link>
                   ),
                 },
-                { label: "School", render: (r) => r.schoolName },
-                { label: "Period", render: (r) => r.billingPeriod },
-                { label: "Status", render: (r) => <StatusBadge status={r.status} /> },
-                { label: "Due", render: (r) => formatDate(r.dueDate) },
+                { label: "Customer", render: (r) => r.schoolName },
+                { label: "Period", render: (r) => r.billingPeriod, align: "center" },
+                { label: "Status", render: (r) => <StatusBadge status={r.status} />, align: "center" },
+                { label: "Generation date", render: (r) => formatDate(r.issueDate), align: "center" },
+                { label: "Due", render: (r) => formatDate(r.dueDate), align: "center" },
                 { label: "Balance", render: (r) => formatCurrency(r.balanceDue), align: "right" },
                 {
                   label: "Remind",

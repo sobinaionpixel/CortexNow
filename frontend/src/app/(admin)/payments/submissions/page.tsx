@@ -272,7 +272,7 @@ export default function PaymentSubmissionsPage() {
             rows={payments}
             filter={filter}
             columns={[
-              { label: "School", render: (r) => r.schoolName },
+              { label: "Customer", render: (r) => r.schoolName },
               { label: "Invoice", render: (r) => r.invoiceNumber },
               { label: "Ref", render: (r) => r.transactionRef },
               { label: "Date", render: (r) => formatDate(r.paymentDate) },
@@ -300,7 +300,7 @@ export default function PaymentSubmissionsPage() {
               empty="No payments recorded yet."
               filter={filter}
               columns={[
-                { label: "School", render: (r) => r.schoolName },
+                { label: "Customer", render: (r) => r.schoolName },
                 { label: "Invoice", render: (r) => r.invoiceNumber },
                 { label: "Ref", render: (r) => r.transactionRef },
                 { label: "Date", render: (r) => formatDate(r.paymentDate) },

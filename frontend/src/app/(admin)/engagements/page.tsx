@@ -16,6 +16,7 @@ interface EngagementRow {
   tenantId: string | null;
   planName: string;
   planCode: string;
+  catalogGroup: "PRODUCT" | "SERVICE" | null;
   chargeType: ChargeType;
   agreedRate: number;
   quantity: number;
@@ -105,7 +106,7 @@ export default function EngagementsPage() {
           filter={filter}
           columns={[
             { label: "Customer", render: (r) => r.customerName },
-            { label: "Plan", render: (r) => r.planName },
+            { label: "Name", render: (r) => r.planName },
             { label: "Type", render: (r) => CHARGE_LABELS[r.chargeType] },
             { label: "Status", render: (r) => r.status },
             { label: "Start date", render: (r) => formatDate(r.startDate) },
@@ -126,17 +127,17 @@ export default function EngagementsPage() {
             onRowClick={(r) => router.push(`/engagements/${r.id}`)}
             columns={[
               { label: "Customer", render: (r) => <span className="font-medium text-zinc-900">{r.customerName}</span> },
-              { label: "Plan", render: (r) => r.planName },
+              { label: "Name", render: (r) => r.planName },
+              { label: "Product / Service", render: (r) => r.catalogGroup === "SERVICE" ? "Service" : r.catalogGroup === "PRODUCT" ? "Product" : "—" },
               { label: "Subscription plan", render: (r) => r.subscriptionPlanName ?? "—" },
               { label: "Type", render: (r) => (
                 <span className={`rounded-full px-2 py-0.5 text-xs font-semibold ${r.chargeType === "ONE_TIME" ? "bg-blue-50 text-blue-700" : r.chargeType === "INSTALLMENT" ? "bg-amber-50 text-amber-700" : "bg-emerald-50 text-emerald-700"}`}>
                   {CHARGE_LABELS[r.chargeType]}
                 </span>
               )},
-              { label: "Rate", render: (r) => formatCurrency(Number(r.agreedRate)), align: "right" },
+              { label: "Unit rate", render: (r) => formatCurrency(Number(r.agreedRate)), align: "right" },
               { label: "Status", render: (r) => <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${STATUS_STYLE[r.status]}`}>{r.status}</span> },
               { label: "Start", render: (r) => formatDate(r.startDate) },
-              { label: "Proformas", render: (r) => r.proformaCount, align: "right" },
             ]}
           />
           <DataTablePagination filter={filter} />

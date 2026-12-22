@@ -97,8 +97,9 @@ export function SchoolForm({
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
-  const selectedCategoryName = categories.find((c) => c.id === form.customerCategoryId)?.name;
-  const noun = selectedCategoryName && selectedCategoryName !== "Education" ? "Customer" : "School";
+  // This form is shared by every industry; the selected industry must not
+  // change the entity labels or turn the customer into a school.
+  const noun = "Customer";
 
   function setField<K extends keyof SchoolFormData>(key: K, value: SchoolFormData[K]) {
     setForm((f) => ({ ...f, [key]: value }));
@@ -135,7 +136,7 @@ export function SchoolForm({
     setError(null);
 
     if (!form.customerCategoryId) {
-      setError("Choose a customer type.");
+      setError("Choose an industry type.");
       return;
     }
     if (!form.code.trim() || !form.name.trim()) {
@@ -166,18 +167,18 @@ export function SchoolForm({
       {error && <p className="rounded-md bg-red-50 px-4 py-2 text-sm text-red-700">{error}</p>}
 
       <section className="rounded-xl border border-zinc-200 bg-white p-5">
-        <h2 className="text-sm font-semibold text-zinc-700">Customer type</h2>
+        <h2 className="text-sm font-semibold text-zinc-700">Industry classification</h2>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className="block text-sm">
             <span className="text-zinc-600">
-              Customer type<span className="text-red-500"> *</span>
+              Industry type<span className="text-red-500"> *</span>
             </span>
             <select
               value={form.customerCategoryId}
               onChange={(e) => setField("customerCategoryId", e.target.value)}
               className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
             >
-              <option value="">Select a customer type…</option>
+              <option value="">Select an industry type…</option>
               {categories.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -191,8 +192,8 @@ export function SchoolForm({
       <section className="rounded-xl border border-zinc-200 bg-white p-5">
         <h2 className="text-sm font-semibold text-zinc-700">{noun} details</h2>
         <div className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Field label={`${noun} code`} value={form.code} onChange={(v) => setField("code", v)} required />
           <Field label={`${noun} name`} value={form.name} onChange={(v) => setField("name", v)} required />
+          <Field label={`${noun} code`} value={form.code} onChange={(v) => setField("code", v)} required />
           <Field label="Legal name" value={form.legalName} onChange={(v) => setField("legalName", v)} />
           <Field
             label="Bank / payment reference"

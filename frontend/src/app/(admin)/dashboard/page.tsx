@@ -223,18 +223,20 @@ export default function DashboardPage() {
       </header>
 
       <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <KpiCard label="Billed this period" value={formatCurrency(data.totals.billed)} icon={IndianRupee} />
+        <KpiCard label="Billed this period" value={formatCurrency(data.totals.billed)} icon={IndianRupee} href="/invoices" />
         <KpiCard
           label="Collected this period"
           value={formatCurrency(data.totals.collected)}
           tone="ok"
           icon={Wallet}
+          href="/payments/submissions"
         />
         <KpiCard
           label="Outstanding"
           value={formatCurrency(data.totals.outstanding)}
           tone="warn"
           icon={AlertTriangle}
+          href="/invoices?status=OVERDUE"
         />
       </section>
 
@@ -242,6 +244,7 @@ export default function DashboardPage() {
         <Card title="Invoice status breakdown">
           <DataTable
             rows={data.statusBreakdown}
+            searchable={false}
             rowKey={(row) => row.status}
             empty="No invoices for this period yet."
             columns={[
@@ -253,7 +256,7 @@ export default function DashboardPage() {
                   </Link>
                 ),
               },
-              { label: "Invoices", render: (r) => r.count },
+              { label: "Invoices", render: (r) => r.count, align: "center" },
               { label: "Amount", render: (r) => formatCurrency(r.totalAmount), align: "right" },
             ]}
           />
@@ -271,7 +274,7 @@ export default function DashboardPage() {
             filter={paymentsFilter}
             dateFilter={false}
             columns={[
-              { label: "School", render: (r) => r.school },
+              { label: "Customer", render: (r) => r.school },
               { label: "Invoice", render: (r) => r.invoiceNumber },
               { label: "Ref", render: (r) => r.transactionRef },
             ]}
@@ -283,7 +286,7 @@ export default function DashboardPage() {
               empty="Nothing waiting on bank-credit verification."
               filter={paymentsFilter}
               columns={[
-                { label: "School", render: (r) => r.school },
+                { label: "Customer", render: (r) => r.school },
                 { label: "Invoice", render: (r) => r.invoiceNumber },
                 { label: "Ref", render: (r) => r.transactionRef },
                 { label: "Amount", render: (r) => formatCurrency(r.amountSubmitted), align: "right" },
@@ -298,7 +301,7 @@ export default function DashboardPage() {
             rows={data.overdueInvoices}
             filter={overdueFilter}
             columns={[
-              { label: "School", render: (r) => r.school },
+              { label: "Customer", render: (r) => r.school },
               { label: "Invoice", render: (r) => r.invoiceNumber ?? "—" },
               { label: "Due", render: (r) => formatDate(r.dueDate) },
             ]}
@@ -310,7 +313,7 @@ export default function DashboardPage() {
               empty="No overdue invoices."
               filter={overdueFilter}
               columns={[
-                { label: "School", render: (r) => r.school },
+                { label: "Customer", render: (r) => r.school },
                 { label: "Invoice", render: (r) => r.invoiceNumber ?? "—" },
                 { label: "Due", render: (r) => formatDate(r.dueDate) },
                 { label: "Balance", render: (r) => formatCurrency(r.balanceDue), align: "right" },

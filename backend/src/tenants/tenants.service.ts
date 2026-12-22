@@ -46,19 +46,18 @@ export class TenantsService {
 
   async list() {
     const tenants = await this.prisma.tenant.findMany({
-      orderBy: { name: 'asc' },
+      // Newest customers should be visible first in the customer list.
+      orderBy: { createdAt: 'desc' },
       include: {
         contacts: { where: { isPrimary: true, isActive: true }, take: 1 },
         subscriptions: {
           where: { status: 'ACTIVE' },
           include: { plan: true },
-          take: 1,
           orderBy: { createdAt: 'desc' },
         },
         engagements: {
           where: { status: 'ACTIVE', tenantId: { not: null } },
           include: { plan: true },
-          take: 1,
           orderBy: { startDate: 'desc' },
         },
         invoices: { where: { status: { not: 'CANCELLED' } }, select: { balanceDue: true } },
@@ -69,15 +68,21 @@ export class TenantsService {
     return tenants.map((tenant) => {
       const sub = tenant.subscriptions[0];
       const eng = tenant.engagements[0];
+      const assignedGroups = new Set([
+        ...tenant.subscriptions.map((item) => item.plan.catalogGroup),
+        ...tenant.engagements.map((item) => item.plan.catalogGroup),
+      ]);
       const activeSubscription = sub
         ? {
             planName: sub.plan.name,
+            catalogGroup: sub.plan.catalogGroup,
             studentCount: sub.currentStudentCount,
             ratePerStudent: sub.ratePerStudent,
           }
         : eng
           ? {
               planName: eng.plan.name,
+            catalogGroup: eng.plan.catalogGroup,
               studentCount: eng.quantity,
               ratePerStudent: Number(eng.agreedRate),
             }
@@ -102,6 +107,8 @@ export class TenantsService {
             }
           : null,
         activeSubscription,
+        hasProduct: [...assignedGroups].some((group) => String(group).toUpperCase() === 'PRODUCT'),
+        hasService: [...assignedGroups].some((group) => String(group).toUpperCase() === 'SERVICE'),
         outstandingBalance: tenant.invoices.reduce((sum, inv) => sum + Number(inv.balanceDue), 0),
         createdAt: tenant.createdAt,
       };

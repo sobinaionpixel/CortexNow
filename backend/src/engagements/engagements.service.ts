@@ -85,9 +85,12 @@ export class EngagementsService {
       tenantId: e.tenantId,
       planName: ea.plan?.name ?? '—',
       planCode: ea.plan?.code ?? '—',
+      catalogGroup: ea.plan?.catalogGroup ?? null,
       pricingBasis: (e as any).pricingBasis,
       chargeType: (e as any).chargeType,
-      billingCycle: (e as any).billingCycle ?? null,
+      billingCycle: (e as any).chargeType === 'RECURRING' && (e as any).billingCycle === 'ONE_TIME'
+        ? 'MONTHLY'
+        : (e as any).billingCycle ?? null,
       agreedRate: e.agreedRate,
       agreedGstRate: e.agreedGstRate,
       quantity: e.quantity,
@@ -139,7 +142,9 @@ export class EngagementsService {
         id: effectivePlan.id,
         name: effectivePlan.name,
         baseRate: Number(effectivePlan.baseRate),
-        billingCycle: effectivePlan.billingCycle,
+        billingCycle: (e as any).chargeType === 'RECURRING' && effectivePlan.billingCycle === 'ONE_TIME'
+          ? 'MONTHLY'
+          : effectivePlan.billingCycle,
         pricingBasis: effectivePlan.pricingBasis,
         gstRate: effectivePlan.gstRate != null ? Number(effectivePlan.gstRate) : null,
         dueDays: effectivePlan.dueDays,
@@ -149,7 +154,9 @@ export class EngagementsService {
       pricingBasis: (e as any).pricingBasis,
       unitDescription: (e as any).unitDescription ?? null,
       chargeType: (e as any).chargeType,
-      billingCycle: (e as any).billingCycle ?? null,
+      billingCycle: (e as any).chargeType === 'RECURRING' && (e as any).billingCycle === 'ONE_TIME'
+        ? 'MONTHLY'
+        : (e as any).billingCycle ?? null,
       customIntervalMonths: (e as any).customIntervalMonths ?? null,
       agreedRate: e.agreedRate,
       agreedGstRate: e.agreedGstRate,
@@ -230,6 +237,10 @@ export class EngagementsService {
       ? input.billingCycle as BillingCycle
       : null;
 
+    if (input.chargeType === 'RECURRING' && billingCycle === 'ONE_TIME') {
+      throw new BadRequestException('Recurring payments cannot use a one-time billing cycle. Select monthly, quarterly, half-yearly, annual, or custom.');
+    }
+
     if (billingCycle === 'CUSTOM') {
       const n = Number(input.customIntervalMonths);
       if (!Number.isInteger(n) || n < 1 || n > 120) {
@@ -263,6 +274,16 @@ export class EngagementsService {
 
     const notes = optionalText(input.notes, 'Notes', 500);
     const chargeType = input.chargeType;
+
+    if (chargeType === 'RECURRING' && input.subscriptionPlanId) {
+      const selectedPlan = await this.prisma.subscriptionPlan.findUnique({
+        where: { id: input.subscriptionPlanId },
+        select: { pricingBasis: true },
+      });
+      if (selectedPlan?.pricingBasis === 'ONE_TIME') {
+        throw new BadRequestException('A recurring payment must use a recurring subscription plan, not a one-time plan.');
+      }
+    }
 
     const engagement = await this.prisma.$transaction(async (tx) => {
       const created = await tx.productEngagement.create({

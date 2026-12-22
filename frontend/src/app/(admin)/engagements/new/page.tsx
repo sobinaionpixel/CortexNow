@@ -19,6 +19,7 @@ interface SubscriptionPlanOption {
   dueDays: number;
   isDefault: boolean;
   isActive: boolean;
+  defaultPaymentSchedule?: { frequency: string; intervalDays?: number; payments: Array<{ amount: string; dueDate: string }> } | null;
 }
 const CYCLES = [
   { value: "MONTHLY", label: "Monthly" },
@@ -45,6 +46,7 @@ export default function NewEngagementPage() {
 function NewEngagementForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const catalogGroup = searchParams.get("catalogGroup");
 
   const [tenants, setTenants] = useState<TenantOption[]>([]);
   const [plans, setPlans] = useState<PlanOption[]>([]);
@@ -84,12 +86,18 @@ function NewEngagementForm() {
       .then((rows) => setTenants(rows.filter((t) => t.status === "ACTIVE")))
       .catch(() => {});
     apiFetch<PlanOption[]>("/plans")
-      .then((rows) => setPlans(rows.filter((p) => p.isActive)))
+      .then((rows) => {
+        setPlans(rows.filter((p) => p.isActive && (!catalogGroup || p.catalogGroup === catalogGroup)));
+      })
       .catch(() => {});
-  }, []);
+  }, [catalogGroup]);
 
   useEffect(() => {
-    if (!planId) return;
+    if (!planId || catalogGroup === "PRODUCT") {
+      setSubscriptionPlans([]);
+      setSubscriptionPlanId("");
+      return;
+    }
     let current = true;
     apiFetch<SubscriptionPlanOption[]>(`/subscription-plans/by-plan/${planId}`)
       .then((rows) => {
@@ -101,7 +109,7 @@ function NewEngagementForm() {
       })
       .catch(() => { if (current) setSubscriptionPlans([]); });
     return () => { current = false; };
-  }, [planId]);
+  }, [planId, catalogGroup]);
 
   function applySubscriptionPlan(sp: SubscriptionPlanOption) {
     setSubscriptionPlanId(sp.id);
@@ -118,6 +126,19 @@ function NewEngagementForm() {
     setAgreedRate(String(sp.baseRate));
     setAgreedGstRate(sp.gstRate == null ? "" : String(sp.gstRate));
     setDueDays(String(sp.dueDays));
+    if (sp.defaultPaymentSchedule?.payments?.length) {
+      setChargeType("CUSTOM");
+      const saved = sp.defaultPaymentSchedule;
+      setScheduleRows(saved.payments.map((p) => ({ amount: String(p.amount), dueDate: p.dueDate, milestone: "" })));
+      if (saved.frequency === "DAYS") {
+        setBillingCycle("DAYS");
+        setIntervalDays(String(saved.intervalDays ?? 1));
+      } else if (saved.frequency === "DATES") {
+        setBillingCycle("DATES");
+      } else {
+        setBillingCycle(saved.frequency);
+      }
+    }
   }
 
   const byDays = chargeType === "CUSTOM" && billingCycle === "DAYS";
@@ -225,7 +246,7 @@ function NewEngagementForm() {
       <p className="mt-1 text-sm text-zinc-500">Create a customer subscription for a product or service. Pricing and payment terms are configured here, independent of the catalog.</p>
 
       <div className="mt-6 space-y-4">
-        <Card title="Customer & product">
+        <Card title={catalogGroup === "SERVICE" ? "Customer & service" : catalogGroup === "PRODUCT" ? "Customer & product" : "Customer & product / service"}>
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{error}</p>}
 
@@ -238,7 +259,7 @@ function NewEngagementForm() {
             </label>
 
             <label className="block text-sm">
-              <span className="text-zinc-600">Product / Service *</span>
+              <span className="text-zinc-600">{catalogGroup === "SERVICE" ? "Service" : catalogGroup === "PRODUCT" ? "Product" : "Product / Service"} *</span>
               <select
                 value={planId}
                 onChange={(e) => {
@@ -255,7 +276,7 @@ function NewEngagementForm() {
               </select>
             </label>
 
-            {planId && subscriptionPlans.length > 0 && (
+            {catalogGroup !== "PRODUCT" && planId && subscriptionPlans.length > 0 && (
               <div>
                 <p className="text-sm text-zinc-600">Subscription plan <span className="text-zinc-400">(default auto-applied — you can switch or override fields below)</span></p>
                 <div className="mt-2 flex flex-wrap gap-2">
@@ -301,7 +322,11 @@ function NewEngagementForm() {
               )}
               <label className="block text-sm">
                 <span className="text-zinc-600">
-                  {chargeType === "INSTALLMENT" || chargeType === "CUSTOM" ? "Total agreed amount (INR) *" : isFixed ? "Agreed amount (INR) *" : `Rate per ${unitLabel} (INR) *`}
+                  {chargeType === "INSTALLMENT" || chargeType === "CUSTOM"
+                    ? "Total agreed amount (INR) *"
+                    : isFixed
+                      ? chargeType === "RECURRING" ? "Amount per billing cycle (INR) *" : "Agreed amount (INR) *"
+                      : `Rate per ${unitLabel} (INR) *`}
                 </span>
                 <input type="number" min={0} step="0.01" value={agreedRate} onChange={(e) => setAgreedRate(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
               </label>
@@ -309,7 +334,7 @@ function NewEngagementForm() {
                 <span className="text-zinc-600">GST rate (%)</span>
                 <input type="number" min={0} max={100} step="0.01" value={agreedGstRate} onChange={(e) => setAgreedGstRate(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" placeholder="0" />
               </label>
-              {!isFixed && (
+              {pricingBasis === "PER_UNIT" && (
                 <label className="block text-sm">
                   <span className="text-zinc-600">Unit count</span>
                   <input type="number" min={1} value={quantity} onChange={(e) => setQuantity(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
@@ -321,7 +346,7 @@ function NewEngagementForm() {
               </label>
             </div>
 
-            {!isFixed && rateNum > 0 && qty > 0 && (
+            {pricingBasis === "PER_UNIT" && rateNum > 0 && qty > 0 && (
               <div className="rounded-lg border border-zinc-200 bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
                 <span className="font-medium">Total: </span>
                 <strong>{formatCurrency(agreedTotal)}</strong>
@@ -339,6 +364,9 @@ function NewEngagementForm() {
                 <select value={chargeType} onChange={(e) => {
                   const next = e.target.value as ChargeType;
                   setChargeType(next);
+                  if (next === "RECURRING" && subscriptionPlans.find((sp) => sp.id === subscriptionPlanId)?.pricingBasis === "ONE_TIME") {
+                    setSubscriptionPlanId("");
+                  }
                   if (next === "ONE_TIME") setEndDate("");
                   if (next === "CUSTOM") setBillingCycle("DATES");
                   else if (byDate) setBillingCycle("MONTHLY");
@@ -374,11 +402,14 @@ function NewEngagementForm() {
 
               {(chargeType === "RECURRING" || chargeType === "CUSTOM") && (
                 <label className="block text-sm">
-                  <span className="text-zinc-600">{chargeType === "CUSTOM" ? "Charge frequency" : "Billing frequency"}</span>
+                  <span className="text-zinc-600">
+                    {chargeType === "CUSTOM" ? "Charge frequency" : "Billing frequency"}
+                    {subscriptionPlanId && chargeType === "RECURRING" ? " (from selected plan)" : ""}
+                  </span>
                   <select value={billingCycle} onChange={(e) => {
                     if (byDays && validDays) setScheduleRows(customSchedule);
                     setBillingCycle(e.target.value);
-                  }} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
+                  }} disabled={Boolean(subscriptionPlanId && chargeType === "RECURRING")} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm disabled:cursor-not-allowed disabled:bg-zinc-100 disabled:text-zinc-500">
                     {chargeType === "CUSTOM" && <option value="DATES">Specific payment dates</option>}
                     {chargeType === "CUSTOM" && <option value="DAYS">Every N days</option>}
                     {CYCLES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}

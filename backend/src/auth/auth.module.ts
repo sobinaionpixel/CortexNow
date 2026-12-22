@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ThrottlerModule } from '@nestjs/throttler';
 import { AuthController } from './auth.controller.js';
+import { AccountAuthController } from './account-auth.controller.js';
 import { CredentialsService } from './credentials.service.js';
 import { JwtAuth } from './jwt-auth.provider.js';
 import './authentication-types.js';
@@ -13,7 +14,7 @@ import './authentication-types.js';
       errorMessage: 'Too many sign-in attempts. Wait a minute and try again.',
     }),
   ],
-  controllers: [AuthController],
+  controllers: [AuthController, AccountAuthController],
   providers: [CredentialsService, JwtAuth],
 })
 export class AuthModule {}
