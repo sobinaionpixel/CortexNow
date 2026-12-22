@@ -34,6 +34,7 @@ interface SubscriptionPlanRow {
   baseRate: number;
   gstRate: number | null;
   dueDays: number;
+  defaultPaymentSchedule?: { frequency: string; intervalDays?: number; intervalValue?: number; intervalUnit?: string; payments: Array<{ amount: string; dueDate: string; milestone?: string }> } | null;
   isDefault: boolean;
   isActive: boolean;
   plan: { id: string; name: string; code: string; catalogGroup: string };
@@ -102,6 +103,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
 
   // Subscription plan creation fields
   const [spPlanId, setSpPlanId] = useState("");
+  const [editingSubPlanId, setEditingSubPlanId] = useState<string | null>(null);
   const [spName, setSpName] = useState("");
   const [spPricingBasis, setSpPricingBasis] = useState("ONE_TIME");
   const [spCycle, setSpCycle] = useState("ONE_TIME");
@@ -110,6 +112,11 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
   const [spInstallmentCount, setSpInstallmentCount] = useState("3");
   const [spRate, setSpRate] = useState("");
   const [spUnitDescription, setSpUnitDescription] = useState("");
+  const [serviceSchedule, setServiceSchedule] = useState<Array<{ amount: string; dueDate: string; milestone: string }>>([{ amount: "", dueDate: "", milestone: "" }]);
+  const [serviceCustomFrequency, setServiceCustomFrequency] = useState("DATES");
+  const [serviceCustomDays, setServiceCustomDays] = useState("30");
+  const [serviceCustomInterval, setServiceCustomInterval] = useState("1");
+  const [serviceCustomIntervalUnit, setServiceCustomIntervalUnit] = useState("MONTHS");
   const [spGst, setSpGst] = useState("");
   const [spDueDays, setSpDueDays] = useState("15");
   const [spIsDefault, setSpIsDefault] = useState(false);
@@ -150,14 +157,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
   }, [activeTab]);
 
   function startEditPlan(plan: PlanRow) {
-    setEditingPlanId(plan.id);
-    setCode(plan.code);
-    setName(plan.name);
-    setCategoryLabel(plan.categoryLabel ?? "");
-    setSacCode(plan.sacCode ?? "");
-    setDescription("");
-    setFormError(null);
-    setShowForm(true);
+    router.push(`/plans/${plan.id}?edit=1`);
   }
 
   function cancelEdit() {
@@ -178,6 +178,9 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
       baseRate: Number(spRate),
       gstRate: spGst ? Number(spGst) : undefined,
       dueDays: spDueDays === "" ? 15 : Number(spDueDays),
+      defaultPaymentSchedule: activeTab === "SERVICE" && serviceChargeMode === "CUSTOM"
+        ? { frequency: serviceCustomFrequency, intervalDays: serviceCustomFrequency === "DAYS" ? Number(serviceCustomDays) : undefined, intervalValue: serviceCustomFrequency === "CUSTOM" ? Number(serviceCustomInterval) : undefined, intervalUnit: serviceCustomFrequency === "CUSTOM" ? serviceCustomIntervalUnit : undefined, payments: serviceSchedule }
+        : undefined,
     };
   }
 
@@ -245,8 +248,8 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
     }
     setSpSaving(true);
     try {
-      await apiFetch("/subscription-plans", {
-        method: "POST",
+      await apiFetch(editingSubPlanId ? `/subscription-plans/${editingSubPlanId}` : "/subscription-plans", {
+        method: editingSubPlanId ? "PATCH" : "POST",
         body: JSON.stringify({
           planId: spPlanId,
           name: spName.trim(),
@@ -256,6 +259,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
       });
       setSpPlanId(""); setSpName(""); setSpRate(""); setSpGst(""); setSpDueDays("15");
       setSpCycle("ONE_TIME"); setServiceChargeMode("RECURRING"); setSpPricingBasis("ONE_TIME"); setSpInstallmentCount("3"); setSpIsDefault(false); setSpUnitDescription("");
+      setEditingSubPlanId(null);
       setShowForm(false);
       loadSubscriptionPlans();
     } catch (err) {
@@ -274,6 +278,11 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
       alert(err instanceof ApiError ? err.message : "Could not delete.");
     }
   }
+
+  function editServiceBilling(row: SubscriptionPlanRow) {
+    router.push(`/plans/subscription/${row.id}?edit=1`);
+  }
+
 
   const planFields = (
     <>
@@ -346,10 +355,24 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
                 </select>
               </label>
             )}
+            {serviceChargeMode === "CUSTOM" && (
+              <label className="block text-sm">
+                <span className="text-zinc-600">Charge frequency *</span>
+                <select value={serviceCustomFrequency} onChange={(e) => setServiceCustomFrequency(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
+                  <option value="DATES">Specific payment dates</option>
+                  <option value="DAYS">Every N days</option>
+                  <option value="MONTHLY">Monthly</option>
+                  <option value="QUARTERLY">Quarterly</option>
+                  <option value="HALF_YEARLY">Half-yearly</option>
+                  <option value="ANNUAL">Annual</option>
+                  <option value="CUSTOM">Custom interval</option>
+                </select>
+              </label>
+            )}
           </>
         )}
 
-        {spCycle === "CUSTOM" && (
+        {activeTab !== "SERVICE" && spCycle === "CUSTOM" && (
           <label className="block text-sm">
             <span className="text-zinc-600">Interval (months) *</span>
             <input type="number" min={1} value={spCustomMonths} onChange={(e) => setSpCustomMonths(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
@@ -378,7 +401,16 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
           <p className="mt-1 text-sm text-zinc-500">Define what you sell. Subscription plans set default pricing per product or service.</p>
         </div>
         <button
-          onClick={() => setShowForm((v) => !v)}
+          onClick={() => {
+            if (showForm) {
+              setEditingSubPlanId(null);
+            } else {
+              setEditingSubPlanId(null);
+              setSpPlanId(""); setSpName(""); setSpRate(""); setSpGst(""); setSpDueDays("15");
+              setSpCycle("ONE_TIME"); setServiceChargeMode("RECURRING"); setSpUnitDescription("");
+            }
+            setShowForm((v) => !v);
+          }}
           className="flex items-center gap-1.5 rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
         >
           {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
@@ -406,7 +438,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
           <p className="mt-4 text-sm text-zinc-500">{planMeta.description} <span className="text-zinc-400">{planMeta.examples}</span></p>
 
           {showForm && (
-            <div className="mt-6">
+            <div id="service-billing-form" className="mt-6 scroll-mt-6">
               <Card title={editingPlanId ? `Edit ${planMeta.label.toLowerCase().replace(/s$/, "")}` : `New ${planMeta.label.toLowerCase().replace(/s$/, "")}`}>
                 <form onSubmit={handleSavePlan} className="space-y-4">
                   {formError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{formError}</p>}
@@ -470,6 +502,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
                 <DataTable
                   rows={plans}
                   rowKey={(row) => row.id}
+                  onRowClick={(row) => router.push(`/plans/${row.id}`)}
                   empty={`No ${planMeta.label.toLowerCase()} yet. Add the first one.`}
                   filter={filter}
                   columns={[
@@ -477,17 +510,17 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
                     { label: "Code", render: (r) => <span className="font-mono text-xs text-zinc-500">{r.code}</span> },
                     { label: "Category", render: (r) => r.categoryLabel || "—" },
                     { label: "SAC/HSN", render: (r) => r.sacCode ?? "—" },
-                    { label: "Sub. plans", render: (r) => r.subscriptionPlanCount },
+                    ...(activeTab === "SERVICE" ? [{ label: "Sub. plans", render: (r: PlanRow) => r.subscriptionPlanCount }] : []),
                     { label: "Agreements", render: (r) => r.engagementCount + r.subscriptionCount },
                     { label: "Status", render: (r) => <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${r.isActive ? "bg-emerald-50 text-emerald-700" : "bg-zinc-100 text-zinc-500"}`}>{r.isActive ? "Active" : "Inactive"}</span> },
                     {
                       label: "Actions",
                       render: (r) => (
                         <span className="flex items-center justify-center gap-2">
-                          <button onClick={() => startEditPlan(r)} className="rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700" title="Edit">
+                          <button onClick={(e) => { e.stopPropagation(); startEditPlan(r); }} className="rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700" title="Edit">
                             <Pencil className="h-3.5 w-3.5" />
                           </button>
-                          <button onClick={() => deletePlan(r.id)} className="rounded p-1 text-red-500 hover:bg-red-50 hover:text-red-700" title="Delete">
+                          <button onClick={(e) => { e.stopPropagation(); deletePlan(r.id); }} className="rounded p-1 text-red-500 hover:bg-red-50 hover:text-red-700" title="Delete">
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         </span>
@@ -512,7 +545,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
 
           {showForm && (
             <div className="mt-6">
-              <Card title="Service billing options">
+              <Card title={editingSubPlanId ? "Edit subscription plan" : "Create subscription plan"}>
                 <form onSubmit={handleCreateSubPlan} className="space-y-4">
                   {spFormError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{spFormError}</p>}
 
@@ -540,9 +573,18 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
                     <span className="text-zinc-700">Set as default plan for this service</span>
                   </label>
 
-                  <button type="submit" disabled={spSaving} className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50">
-                    {spSaving ? "Saving..." : "Save subscription plan"}
-                  </button>
+                  <div className="flex gap-3">
+                    <button type="submit" disabled={spSaving} className="rounded-md bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50">
+                      {spSaving ? "Saving..." : editingSubPlanId ? "Update service billing" : "Save subscription plan"}
+                    </button>
+                    <button type="button" onClick={() => {
+                      setEditingSubPlanId(null);
+                      setSpPlanId(""); setSpName(""); setSpRate(""); setSpGst(""); setSpDueDays("15");
+                      setSpCycle("ONE_TIME"); setServiceChargeMode("RECURRING"); setSpUnitDescription("");
+                    }} className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100">
+                      Close
+                    </button>
+                  </div>
                 </form>
               </Card>
             </div>
@@ -555,7 +597,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
           )}
 
           <div className="mt-6">
-            <Card title={subPlans ? `Service billing options (${subPlans.length})` : "Service billing options"}>
+            <Card title={subPlans ? `Subscription plans (${subPlans.length})` : "Subscription plans"}>
               {subPlans === null ? (
                 <p className="py-4 text-center text-sm text-zinc-400">Loading...</p>
               ) : (
@@ -577,10 +619,12 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
                     { label: "Cycle", render: (r) => r.customIntervalMonths ? `Every ${r.customIntervalMonths}m` : (CYCLE_LABELS[r.billingCycle] ?? r.billingCycle) },
                     { label: "Base rate", render: (r) => formatCurrency(r.baseRate), align: "right" },
                     { label: "GST", render: (r) => r.gstRate != null ? `${r.gstRate}%` : "—", align: "right" },
+                    { label: "Due days", render: (r) => String(r.dueDays), align: "center" },
                     {
                       label: "Actions",
                       render: (r) => (
                         <span className="mx-auto flex w-fit items-center justify-center gap-2">
+                          <button type="button" onClick={() => editServiceBilling(r)} className="rounded px-2 py-0.5 text-xs text-indigo-600 hover:bg-indigo-50">Edit</button>
                           <button
                             onClick={() => deleteSubPlan(r.id)}
                             className="rounded px-2 py-0.5 text-xs text-red-600 hover:bg-red-50"

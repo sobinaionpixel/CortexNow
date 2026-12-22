@@ -1,7 +1,7 @@
 "use client";
 
 import { isValidElement, useEffect, useState, type Key, type ReactNode } from "react";
-import { CalendarDays, Search, X } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, CalendarDays, Search, X } from "lucide-react";
 
 // ─── Controlled filter state (use when toolbar lives outside the Card) ────────
 
@@ -57,6 +57,12 @@ export interface DataTableColumn<T> {
   label: string;
   render: (row: T) => ReactNode;
   align?: "left" | "center" | "right";
+  minWidth?: number;
+  headerClassName?: string;
+  cellClassName?: string;
+  sortKey?: string;
+  sortDirection?: "asc" | "desc" | null;
+  onSort?: (key: string) => void;
 }
 
 const PAGE_SIZE = 10;
@@ -147,7 +153,7 @@ export function DataTableToolbar<T>({
   dateFilter?: boolean;
 }) {
   const { query, from, to, dateLabel, setQuery, setFrom, setTo, setDateLabel, clearFilters } = filter;
-  const hasControls = rows.length > pageSize;
+  const hasControls = true;
   const dateColumns = dateFilter ? columns.filter((col) => col.label && isDateColumn(col, rows)) : [];
   const dateColumn = dateColumns.find((col) => col.label === dateLabel) ?? dateColumns[0];
   const filteringDates = Boolean(dateColumn && (from || to));
@@ -156,7 +162,7 @@ export function DataTableToolbar<T>({
     "rounded-lg border border-zinc-200 bg-zinc-50 transition focus-within:border-indigo-400 focus-within:bg-white focus-within:ring-4 focus-within:ring-indigo-100";
   const dateInput = "bg-transparent py-2 text-sm text-zinc-700 focus:outline-none";
 
-  if (!hasControls && !dateColumn) return null;
+  if (rows.length === 0 && !dateColumn) return null;
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-3 print:hidden">
@@ -273,6 +279,7 @@ export function DataTable<T>({
   rowKey,
   pageSize = PAGE_SIZE,
   dateFilter = true,
+  searchable = true,
   filter: externalFilter,
   onRowClick,
 }: {
@@ -283,6 +290,8 @@ export function DataTable<T>({
   pageSize?: number;
   /** Turn off on a screen that already has its own date filter. */
   dateFilter?: boolean;
+  /** Turn off on summary tables that should not offer a search box. */
+  searchable?: boolean;
   /** When provided the internal toolbar is hidden; use DataTableToolbar outside instead. */
   filter?: DataTableFilter;
   onRowClick?: (row: T) => void;
@@ -308,13 +317,13 @@ export function DataTable<T>({
   const setPage = controlled ? externalFilter.setPage : setPageInternal;
   const clearFilters = controlled ? externalFilter.clearFilters : () => { setQueryInternal(""); setFromInternal(""); setToInternal(""); setPageInternal(0); };
 
-  const hasControls = rows.length > pageSize;
-  const terms = hasControls ? query.toLowerCase().split(/\s+/).filter(Boolean) : [];
+  const terms = query.toLowerCase().split(/\s+/).filter(Boolean);
   const keyed: { row: T; key: Key }[] = rows.map((row, idx) => ({ row, key: rowKey ? rowKey(row, idx) : idx }));
 
   // Shown however short the list is, unlike search and pagination.
   const dateColumns = dateFilter ? columns.filter((col) => col.label && isDateColumn(col, rows)) : [];
   const dateColumn = dateColumns.find((col) => col.label === dateLabel) ?? dateColumns[0];
+  const hasControls = searchable || Boolean(dateColumn);
   const filteringDates = Boolean(dateColumn && (from || to));
   const rangeReversed = Boolean(from && to && from > to);
 
@@ -359,9 +368,9 @@ export function DataTable<T>({
 
   return (
     <div>
-      {!controlled && (hasControls || dateColumn) && (
+      {!controlled && hasControls && (
         <div className="mb-4 flex flex-wrap items-center gap-3 print:hidden">
-          {hasControls && (
+          {searchable && (
             <div className={`flex min-w-56 flex-1 items-center gap-2 px-3 sm:max-w-sm ${fieldShell}`}>
               <Search className="h-4 w-4 shrink-0 text-zinc-400" />
               <input
@@ -459,41 +468,68 @@ export function DataTable<T>({
               : empty}
         </p>
       ) : (
-        <table className="w-full text-sm" style={{ borderCollapse: "separate", borderSpacing: 0 }}>
-          <thead>
-            <tr className="text-left text-zinc-500">
-              {columns.map((col) => (
-                <th
-                  key={col.label}
-                  className={`whitespace-nowrap px-3 py-1 font-medium first:pl-0 last:pr-0 ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : ""}`}
-                >
-                  {col.label}
-                </th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {matches.map(({ row, key }, idx) => (
-              <tr
-                key={key}
-                onClick={onRowClick ? () => onRowClick(row) : undefined}
-                className={`border-t border-zinc-100 ${onRowClick ? "cursor-pointer hover:bg-zinc-50" : ""} ${idx >= first && idx < last ? "" : "hidden print:table-row"}`}
-              >
-                {columns.map((col) => (
-                  <td
-                    key={col.label}
-                    className={`px-3 py-2 text-zinc-700 first:pl-0 last:pr-0 ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : ""}`}
-                  >
-                    {(() => {
-                      const value = col.render(row);
-                      return typeof value === "number" && !Number.isFinite(value) ? "—" : value;
-                    })()}
-                  </td>
-                ))}
+        <div className="w-full min-w-0 max-w-full overflow-x-auto print:overflow-visible">
+          <table className="w-full table-auto text-sm" style={{ borderCollapse: "separate", borderSpacing: 0 }}>
+            <thead>
+              <tr className="text-left text-zinc-500">
+                {columns.map((col) => {
+                  const sortable = col.sortKey !== undefined && typeof col.onSort === "function";
+                  const direction = sortable ? col.sortDirection : undefined;
+                  const tooltip = direction === "asc" ? "Sort descending" : "Sort ascending";
+                  const Icon = direction === "asc" ? ArrowUp : direction === "desc" ? ArrowDown : ArrowUpDown;
+                  return (
+                    <th
+                      key={col.label}
+                      aria-sort={sortable ? (direction === "asc" ? "ascending" : direction === "desc" ? "descending" : "none") : undefined}
+                      style={col.minWidth ? { minWidth: col.minWidth } : undefined}
+                      className={`whitespace-nowrap px-3 py-1 font-medium first:pl-0 last:pr-0 ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : ""} ${col.headerClassName ?? ""}`}
+                    >
+                      {sortable ? (
+                        <button
+                          type="button"
+                          onClick={() => col.onSort!(col.sortKey!)}
+                          title={tooltip}
+                          aria-label={tooltip}
+                          className="inline-flex items-center gap-1 rounded px-0.5 py-0.5 transition hover:bg-zinc-100 hover:text-zinc-700 focus:outline-none focus:ring-2 focus:ring-blue-200"
+                        >
+                          <span>{col.label}</span>
+                          <Icon
+                            aria-hidden="true"
+                            className={`h-3.5 w-3.5 shrink-0 ${direction ? "text-blue-600" : "text-zinc-400"} print:hidden`}
+                          />
+                        </button>
+                      ) : (
+                        col.label
+                      )}
+                    </th>
+                  );
+                })}
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {matches.map(({ row, key }, idx) => (
+                <tr
+                  key={key}
+                  onClick={onRowClick ? () => onRowClick(row) : undefined}
+                  className={`border-t border-zinc-100 ${onRowClick ? "cursor-pointer hover:bg-zinc-50" : ""} ${idx >= first && idx < last ? "" : "hidden print:table-row"}`}
+                >
+                  {columns.map((col) => (
+                    <td
+                      key={col.label}
+                      style={col.minWidth ? { minWidth: col.minWidth } : undefined}
+                      className={`px-3 py-2 text-zinc-700 first:pl-0 last:pr-0 ${col.align === "right" ? "text-right" : col.align === "center" ? "text-center" : ""} ${col.cellClassName ?? ""}`}
+                    >
+                      {(() => {
+                        const value = col.render(row);
+                        return typeof value === "number" && !Number.isFinite(value) ? "—" : value;
+                      })()}
+                    </td>
+                  ))}
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
       )}
 
       {!controlled && hasControls && matches.length > 0 && (

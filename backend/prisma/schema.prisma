@@ -425,6 +425,7 @@ model SubscriptionPlan {
   baseRate             Decimal      @map("base_rate") @db.Decimal(14, 2)
   gstRate              Decimal?     @map("gst_rate") @db.Decimal(5, 2)
   dueDays              Int          @default(15) @map("due_days")
+  defaultPaymentSchedule Json?      @map("default_payment_schedule")
   isDefault            Boolean      @default(false) @map("is_default")
   isActive             Boolean      @default(true) @map("is_active")
   createdAt            DateTime     @default(now()) @map("created_at") @db.DateTime(3)

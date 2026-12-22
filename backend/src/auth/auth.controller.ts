@@ -31,4 +31,5 @@ export class AuthController {
     const issued = await this.tokens.issue(user.id, { method: 'password' });
     return { ...issued, user };
   }
+
 }

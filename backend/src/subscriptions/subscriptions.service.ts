@@ -132,24 +132,28 @@ export class SubscriptionsService {
       include: {
         tenant: true, plan: true,
         countChanges: {
-          orderBy: { createdAt: id ? 'desc' : 'asc' },
-          take: id ? undefined : 1,
+          orderBy: { createdAt: 'desc' },
           include: { changedBy: true, decidedBy: true },
         },
       },
     });
     return rows.map((e) => ({
       ...e, tenant: e.tenant!, tenantId: e.tenantId!,
-      agreedStudentCount: e.countChanges.at(-1)?.previousCount ?? e.quantity,
-      currentStudentCount: e.quantity, ratePerStudent: e.agreedRate,
+      agreedStudentCount: e.countChanges.find((change) => change.status === 'APPROVED')?.previousCount ?? e.quantity,
+      currentStudentCount: e.countChanges.find((change) => change.status === 'APPROVED')?.newCount ?? e.quantity,
+      ratePerStudent: e.agreedRate,
       agreementStart: e.startDate, agreementEnd: e.endDate,
     }));
   }
 
   async list() {
     const subscriptions = await this.prisma.subscription.findMany({
-      include: { tenant: true, plan: true },
-      orderBy: { tenant: { name: 'asc' } },
+      include: {
+        tenant: true,
+        plan: true,
+        countChanges: { orderBy: { createdAt: 'desc' }, select: { previousCount: true, newCount: true, status: true } },
+      },
+      orderBy: { createdAt: 'desc' },
     });
 
     return [...subscriptions, ...await this.countEngagements()].map((sub) => ({
@@ -160,10 +164,13 @@ export class SubscriptionsService {
       planName: sub.plan.name,
       billingCycle: sub.billingCycle,
       status: sub.status,
-      agreedStudentCount: sub.agreedStudentCount,
-      currentStudentCount: sub.currentStudentCount,
+      agreedStudentCount: sub.countChanges?.find((change) => change.status === 'APPROVED')?.previousCount ?? sub.agreedStudentCount,
+      currentStudentCount:
+        sub.countChanges?.find((change) => change.status === 'APPROVED')?.newCount ?? sub.currentStudentCount,
       ratePerStudent: sub.ratePerStudent,
-      currentAmount: Number(sub.currentStudentCount) * Number(sub.ratePerStudent),
+      currentAmount:
+        Number(sub.countChanges?.find((change) => change.status === 'APPROVED')?.newCount ?? sub.currentStudentCount) *
+        Number(sub.ratePerStudent),
       agreementStart: sub.agreementStart,
       agreementEnd: sub.agreementEnd,
     }));
@@ -181,6 +188,10 @@ export class SubscriptionsService {
     const sub = legacy ?? (await this.countEngagements(id))[0];
     if (!sub) throw new NotFoundException('Subscription not found.');
 
+    const latestApprovedChange = sub.countChanges?.find((change) => change.status === 'APPROVED');
+    const agreedCount = latestApprovedChange?.previousCount ?? sub.agreedStudentCount;
+    const effectiveCount = latestApprovedChange?.newCount ?? sub.currentStudentCount;
+
     return {
       id: sub.id,
       tenantId: sub.tenantId,
@@ -191,10 +202,10 @@ export class SubscriptionsService {
       status: sub.status,
       agreementStart: sub.agreementStart,
       agreementEnd: sub.agreementEnd,
-      agreedStudentCount: sub.agreedStudentCount,
-      currentStudentCount: sub.currentStudentCount,
+      agreedStudentCount: agreedCount,
+      currentStudentCount: effectiveCount,
       ratePerStudent: sub.ratePerStudent,
-      currentAmount: Number(sub.currentStudentCount) * Number(sub.ratePerStudent),
+      currentAmount: Number(effectiveCount) * Number(sub.ratePerStudent),
       countChanges: sub.countChanges.map((c) => ({
         id: c.id,
         previousCount: c.previousCount,
@@ -281,8 +292,11 @@ export class SubscriptionsService {
       });
       if (claimed.count === 0) throw new BadRequestException('This change has already been decided.');
 
-      // A one-period change is read when that period is billed; it must not alter the ongoing count.
-      if (decision === 'APPROVED' && change.appliesTo === 'ONGOING') {
+      // An approved count is the effective count everywhere in the application.
+      // The appliesTo/billingPeriod fields remain audit/billing metadata, but the
+      // subscription summary and all corresponding user-count views must reflect
+      // the approved value immediately.
+      if (decision === 'APPROVED') {
         const updated = change.engagementId
           ? await tx.productEngagement.updateMany({
               where: { id: change.engagementId, status: 'ACTIVE', quantity: change.previousCount },

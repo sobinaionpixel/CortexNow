@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { useParams, useRouter } from "next/navigation";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { apiFetch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
@@ -48,9 +48,10 @@ interface SubscriptionPlanDetail {
 export default function SubscriptionPlanDetailPage() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [sp, setSp] = useState<SubscriptionPlanDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(searchParams.get("edit") === "1");
 
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
@@ -65,6 +66,7 @@ export default function SubscriptionPlanDetailPage() {
   const [isActive, setIsActive] = useState(true);
   const [editError, setEditError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const chargeMode = pricingBasis === "INSTALLMENT" ? "INSTALLMENT" : pricingBasis === "ONE_TIME" ? "ONE_TIME" : "RECURRING";
 
   const load = useCallback(() => {
     apiFetch<SubscriptionPlanDetail>(`/subscription-plans/${id}`)
@@ -184,6 +186,10 @@ export default function SubscriptionPlanDetailPage() {
               {editError && <p className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">{editError}</p>}
 
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <label className="block text-sm sm:col-span-2">
+                  <span className="text-zinc-600">Service</span>
+                  <input value={sp?.plan ? `${sp.plan.name} (${sp.plan.code})` : ""} readOnly className="mt-1 w-full rounded-md border border-zinc-300 bg-zinc-50 px-3 py-2 text-sm text-zinc-600" />
+                </label>
                 <label className="block text-sm">
                   <span className="text-zinc-600">Plan name *</span>
                   <input value={name} onChange={(e) => setName(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
@@ -198,6 +204,15 @@ export default function SubscriptionPlanDetailPage() {
                   <span className="text-zinc-600">Pricing basis</span>
                   <select value={pricingBasis} onChange={(e) => setPricingBasis(e.target.value)} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm">
                     {PRICING_BASES.map((b) => <option key={b.value} value={b.value}>{b.label}</option>)}
+                  </select>
+                </label>
+
+                <label className="block text-sm">
+                  <span className="text-zinc-600">How to charge</span>
+                  <select value={chargeMode} disabled className="mt-1 w-full rounded-md border border-zinc-300 bg-zinc-50 px-3 py-2 text-sm text-zinc-600">
+                    <option value="ONE_TIME">One-time payment</option>
+                    <option value="INSTALLMENT">Installment plan</option>
+                    <option value="RECURRING">Recurring payment</option>
                   </select>
                 </label>
 
@@ -234,7 +249,7 @@ export default function SubscriptionPlanDetailPage() {
               </div>
 
               <label className="block text-sm">
-                <span className="text-zinc-600">Description</span>
+                <span className="text-zinc-600">Billing unit</span>
                 <textarea value={description} onChange={(e) => setDescription(e.target.value)} rows={2} className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm" />
               </label>
 

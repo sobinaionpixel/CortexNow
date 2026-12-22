@@ -40,10 +40,10 @@ interface ReportDef {
 const REPORTS: ReportDef[] = [
   {
     key: "school-billing",
-    label: "School billing",
+    label: "Customer billing",
     endpoint: "/reports/school-billing",
     columns: [
-      { label: "School", render: (r) => String(r.schoolName) },
+      { label: "Customer", render: (r) => String(r.schoolName) },
       { label: "Invoices", render: (r) => String(r.invoiceCount), align: "right" },
       { label: "Total billed", render: (r) => formatCurrency(r.totalAmount), align: "right" },
     ],
@@ -53,7 +53,7 @@ const REPORTS: ReportDef[] = [
     label: "Collection",
     endpoint: "/reports/collection",
     columns: [
-      { label: "School", render: (r) => String(r.schoolName) },
+      { label: "Customer", render: (r) => String(r.schoolName) },
       { label: "Payments", render: (r) => String(r.paymentCount), align: "right" },
       { label: "Amount collected", render: (r) => formatCurrency(r.amountCollected), align: "right" },
     ],
@@ -64,7 +64,7 @@ const REPORTS: ReportDef[] = [
     endpoint: "/reports/pending",
     columns: [
       { label: "Invoice", render: (r) => String(r.invoiceNumber) },
-      { label: "School", render: (r) => String(r.schoolName) },
+      { label: "Customer", render: (r) => String(r.schoolName) },
       { label: "Status", render: (r) => <StatusBadge status={String(r.status)} /> },
       { label: "Due date", render: (r) => formatDate(r.dueDate) },
       { label: "Total", render: (r) => formatCurrency(r.totalAmount), align: "right" },
@@ -77,7 +77,7 @@ const REPORTS: ReportDef[] = [
     endpoint: "/reports/overdue",
     columns: [
       { label: "Invoice", render: (r) => String(r.invoiceNumber) },
-      { label: "School", render: (r) => String(r.schoolName) },
+      { label: "Customer", render: (r) => String(r.schoolName) },
       { label: "Due date", render: (r) => formatDate(r.dueDate) },
       { label: "Days overdue", render: (r) => String(r.daysOverdue), align: "right" },
       { label: "Balance due", render: (r) => formatCurrency(r.balanceDue), align: "right" },
@@ -88,7 +88,7 @@ const REPORTS: ReportDef[] = [
     label: "User count changes",
     endpoint: "/reports/student-count",
     columns: [
-      { label: "School", render: (r) => String(r.schoolName) },
+      { label: "Customer", render: (r) => String(r.schoolName) },
       { label: "Previous → New", render: (r) => `${r.previousCount} → ${r.newCount}` },
       { label: "Status", render: (r) => <StatusBadge status={String(r.status)} /> },
       { label: "Changed by", render: (r) => String(r.changedBy) },
@@ -101,7 +101,7 @@ const REPORTS: ReportDef[] = [
     label: "Discounts approved",
     endpoint: "/reports/discount",
     columns: [
-      { label: "School", render: (r) => String(r.schoolName) },
+      { label: "Customer", render: (r) => String(r.schoolName) },
       { label: "Proforma", render: (r) => String(r.proformaNumber) },
       { label: "Type", render: (r) => String(r.discountType) },
       { label: "Value", render: (r) => String(r.value), align: "right" },
@@ -115,7 +115,7 @@ const REPORTS: ReportDef[] = [
     label: "Subscriptions",
     endpoint: "/reports/subscription",
     columns: [
-      { label: "School", render: (r) => String(r.schoolName) },
+      { label: "Customer", render: (r) => String(r.schoolName) },
       { label: "Plan", render: (r) => String(r.planName) },
       { label: "Status", render: (r) => <StatusBadge status={String(r.status)} /> },
       { label: "Agreed count", render: (r) => String(r.agreedStudentCount), align: "right" },
@@ -130,7 +130,7 @@ const REPORTS: ReportDef[] = [
     endpoint: "/reports/tax",
     columns: [
       { label: "Invoice", render: (r) => String(r.invoiceNumber) },
-      { label: "School", render: (r) => String(r.schoolName) },
+      { label: "Customer", render: (r) => String(r.schoolName) },
       { label: "Taxable amount", render: (r) => formatCurrency(r.taxableAmount), align: "right" },
       { label: "CGST", render: (r) => formatCurrency(r.cgstAmount), align: "right" },
       { label: "SGST", render: (r) => formatCurrency(r.sgstAmount), align: "right" },
@@ -143,7 +143,7 @@ const REPORTS: ReportDef[] = [
     label: "Payments",
     endpoint: "/reports/payment",
     columns: [
-      { label: "School", render: (r) => String(r.schoolName) },
+      { label: "Customer", render: (r) => String(r.schoolName) },
       { label: "Invoice", render: (r) => String(r.invoiceNumber) },
       { label: "Mode", render: (r) => String(r.paymentMode) },
       { label: "Reference", render: (r) => String(r.transactionRef ?? "—") },
@@ -222,7 +222,7 @@ export default function ReportsPage() {
         <div>
           <h1 className="text-2xl font-semibold text-zinc-900">Reports & Analytics</h1>
           <p className="mt-1 text-sm text-zinc-500">
-            Billing, collections and outstanding balances across schools and periods.
+            Billing, collections and outstanding balances across all customers and periods.
           </p>
         </div>
         <PrintButton />
@@ -262,13 +262,13 @@ export default function ReportsPage() {
           />
         </div>
         <div>
-          <label className="mb-1 block text-xs font-medium text-zinc-500">School</label>
+          <label className="mb-1 block text-xs font-medium text-zinc-500">Customer</label>
           <select
             value={tenantId}
             onChange={(e) => setTenantId(e.target.value)}
             className="rounded-md border border-zinc-300 px-3 py-2 text-sm text-zinc-700"
           >
-            <option value="">All schools</option>
+            <option value="">All customers</option>
             {schools.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}

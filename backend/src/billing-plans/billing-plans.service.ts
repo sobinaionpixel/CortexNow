@@ -44,7 +44,7 @@ export class BillingPlansService {
 
     const plans = await this.prisma.billingPlan.findMany({
       where: Object.keys(where).length ? where : undefined,
-      orderBy: [{ catalogGroup: 'asc' }, { name: 'asc' }],
+      orderBy: [{ createdAt: 'desc' }, { name: 'asc' }],
       include: { _count: { select: { subscriptions: true, subscriptionPlans: true, engagements: true } } },
     });
 

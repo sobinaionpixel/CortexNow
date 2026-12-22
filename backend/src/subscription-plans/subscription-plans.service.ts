@@ -17,6 +17,7 @@ export interface PlanInput {
   baseRate: number;
   gstRate?: number;
   dueDays?: number;
+  defaultPaymentSchedule?: unknown;
   isDefault?: boolean;
   isActive?: boolean;
 }
@@ -34,7 +35,7 @@ export class SubscriptionPlansService {
 
     const rows = await this.prisma.subscriptionPlan.findMany({
       where: { planId },
-      orderBy: [{ isDefault: 'desc' }, { name: 'asc' }],
+      orderBy: [{ createdAt: 'desc' }, { isDefault: 'desc' }, { name: 'asc' }],
     });
 
     return rows.map(this.format);
@@ -44,7 +45,7 @@ export class SubscriptionPlansService {
     const rows = await this.prisma.subscriptionPlan.findMany({
       where: isActive !== undefined ? { isActive } : undefined,
       include: { plan: { select: { id: true, name: true, code: true, catalogGroup: true } } },
-      orderBy: [{ plan: { name: 'asc' } }, { isDefault: 'desc' }, { name: 'asc' }],
+      orderBy: [{ createdAt: 'desc' }, { isDefault: 'desc' }, { name: 'asc' }],
     });
 
     return rows.map((r) => ({
@@ -109,6 +110,7 @@ export class SubscriptionPlansService {
       baseRate: input.baseRate ?? Number(existing.baseRate),
       gstRate: input.gstRate !== undefined ? input.gstRate : (existing.gstRate ? Number(existing.gstRate) : undefined),
       dueDays: input.dueDays ?? existing.dueDays,
+      defaultPaymentSchedule: input.defaultPaymentSchedule !== undefined ? input.defaultPaymentSchedule : existing.defaultPaymentSchedule,
       isDefault: input.isDefault !== undefined ? input.isDefault : existing.isDefault,
       isActive: input.isActive !== undefined ? input.isActive : existing.isActive,
     };
@@ -130,6 +132,7 @@ export class SubscriptionPlansService {
         baseRate: merged.baseRate,
         gstRate: merged.gstRate ?? null,
         dueDays: merged.dueDays,
+        defaultPaymentSchedule: merged.defaultPaymentSchedule as any,
         isDefault: merged.isDefault,
         isActive: merged.isActive,
       },
@@ -177,7 +180,7 @@ export class SubscriptionPlansService {
     id: string; planId: string; name: string; description: string | null;
     pricingBasis: string; billingCycle: string; customIntervalMonths: number | null; installmentCount: number | null;
     baseRate: any; gstRate: any; dueDays: number; isDefault: boolean; isActive: boolean;
-    createdAt: Date; updatedAt: Date;
+    createdAt: Date; updatedAt: Date; defaultPaymentSchedule: unknown;
   }) {
     return {
       id: r.id,
@@ -191,6 +194,7 @@ export class SubscriptionPlansService {
       baseRate: Number(r.baseRate),
       gstRate: r.gstRate != null ? Number(r.gstRate) : null,
       dueDays: r.dueDays,
+      defaultPaymentSchedule: r.defaultPaymentSchedule,
       isDefault: r.isDefault,
       isActive: r.isActive,
       createdAt: r.createdAt,
@@ -240,6 +244,7 @@ export function subscriptionFields(input: BasePlanInput) {
     baseRate: input.baseRate,
     gstRate: input.gstRate ?? null,
     dueDays: input.dueDays ?? 15,
+    defaultPaymentSchedule: input.defaultPaymentSchedule ?? undefined,
     isDefault: input.isDefault ?? false,
     isActive: input.isActive ?? true,
   };

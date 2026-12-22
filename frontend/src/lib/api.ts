@@ -96,3 +96,10 @@ export async function login(email: string, password: string): Promise<AuthUser> 
   setSession(data.accessToken, data.user);
   return data.user;
 }
+
+export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {
+  await apiFetch<void>("/auth/change-password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}

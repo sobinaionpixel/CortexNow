@@ -95,7 +95,7 @@ export default function ReceiptsPage() {
             filter={filter}
             columns={[
               { label: "Receipt #", render: (r) => r.receiptNumber },
-              { label: "School", render: (r) => r.schoolName },
+              { label: "Customer", render: (r) => r.schoolName },
               { label: "Invoice(s)", render: (r) => r.invoiceNumbers },
               { label: "Date", render: (r) => formatDate(r.receiptDate) },
             ]}
@@ -134,7 +134,7 @@ export default function ReceiptsPage() {
                     </div>
                   ),
                 },
-                { label: "School", render: (r) => r.schoolName },
+                { label: "Customer", render: (r) => r.schoolName },
                 { label: "Invoice(s)", render: (r) => r.invoiceNumbers },
                 { label: "Date", render: (r) => formatDate(r.receiptDate) },
                 { label: "Amount", render: (r) => formatCurrency(r.amountReceived), align: "right" },
