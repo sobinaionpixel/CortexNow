@@ -12,6 +12,9 @@ export class TenantsController {
     return this.tenants.list();
   }
 
+  @Get('platform-clients')
+  listClientTenants() { return this.tenants.listClientTenants(); }
+
   @Get('overview')
   overview() {
     return this.tenants.getOverview();

@@ -98,7 +98,7 @@ export class SettingsService {
     return { ...DEFAULTS, ...((row?.value as Partial<AppSettings>) ?? {}) };
   }
 
-  async update(input: Partial<AppSettings>, adminId: string) {
+  async update(input: Partial<AppSettings>, adminId: string, tenantId?: string | null) {
     const beforeRaw = await this.getRaw();
     const beforeSafe = await this.get();
 
@@ -110,6 +110,9 @@ export class SettingsService {
       create: { key: SETTINGS_KEY, value: next },
       update: { value: next },
     });
+    if (tenantId && typeof input.companyName === 'string' && input.companyName.trim()) {
+      await this.prisma.tenant.update({ where: { id: tenantId }, data: { name: input.companyName.trim() } });
+    }
 
     const nextSafe = await this.get();
 
