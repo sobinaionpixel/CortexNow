@@ -29,7 +29,7 @@ export class SettingsController {
 
   @Patch()
   update(@Body() body: Partial<AppSettings>, @CurrentUser() user: AuthUser) {
-    return this.settings.update(body, user.id);
+    return this.settings.update(body, user.id, user.tenantId);
   }
 
   @Post('qr-code')

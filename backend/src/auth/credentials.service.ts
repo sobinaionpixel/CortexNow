@@ -9,6 +9,7 @@ export interface AuthUser {
   email: string;
   name: string;
   role: string;
+  tenantId?: string | null;
 }
 
 const MAX_FAILED_LOGINS = 5;
@@ -90,6 +91,6 @@ export class CredentialsService {
   }
 }
 
-function toAuthUser(user: { id: string; email: string; name: string; role: string }): AuthUser {
-  return { id: user.id, email: user.email, name: user.name, role: user.role };
+function toAuthUser(user: { id: string; email: string; name: string; role: string; tenantId?: string | null }): AuthUser {
+  return { id: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenantId ?? null };
 }

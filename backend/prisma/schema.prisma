@@ -199,21 +199,23 @@ enum SequenceType {
 // ============================================================ ADMINISTRATION
 
 model AdminUser {
-  id               String    @id @default(uuid()) @db.Char(36)
-  email            String    @unique @db.VarChar(255)
-  name             String    @db.VarChar(150)
-  passwordHash     String    @map("password_hash") @db.VarChar(255)
-  role             AdminRole @default(SUPER_ADMIN)
-  isActive         Boolean   @default(true) @map("is_active")
-  mfaSecret        String?   @map("mfa_secret") @db.VarChar(512)
-  mfaEnabled       Boolean   @default(false) @map("mfa_enabled")
-  failedLoginCount Int       @default(0) @map("failed_login_count")
-  lockedUntil      DateTime? @map("locked_until") @db.DateTime(3)
-  lastLoginAt      DateTime? @map("last_login_at") @db.DateTime(3)
-  createdAt        DateTime  @default(now()) @map("created_at") @db.DateTime(3)
-  updatedAt        DateTime  @updatedAt @map("updated_at") @db.DateTime(3)
-  tenantId         String?   @map("tenant_id") @db.Char(36)
-  tenant           Tenant?   @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  id               String        @id @default(uuid()) @db.Char(36)
+  email            String        @unique @db.VarChar(255)
+  name             String        @db.VarChar(150)
+  passwordHash     String        @map("password_hash") @db.VarChar(255)
+  role             AdminRole     @default(SUPER_ADMIN)
+  isActive         Boolean       @default(true) @map("is_active")
+  mfaSecret        String?       @map("mfa_secret") @db.VarChar(512)
+  mfaEnabled       Boolean       @default(false) @map("mfa_enabled")
+  failedLoginCount Int           @default(0) @map("failed_login_count")
+  lockedUntil      DateTime?     @map("locked_until") @db.DateTime(3)
+  lastLoginAt      DateTime?     @map("last_login_at") @db.DateTime(3)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
+  tenantId         String?       @map("tenant_id") @db.Char(36)
+  tenant           Tenant?       @relation(fields: [tenantId], references: [id], onDelete: SetNull)
+  clientTenantId   String?       @map("client_tenant_id") @db.Char(36)
+  clientTenant     ClientTenant? @relation(fields: [clientTenantId], references: [id], onDelete: SetNull)
 
   sessions             AdminSession[]
   passwordResetTokens  PasswordResetToken[]
@@ -361,6 +363,32 @@ model Tenant {
   @@map("tenants")
 }
 
+model ClientTenant {
+  id        String                @id @default(uuid()) @db.Char(36)
+  name      String                @db.VarChar(200)
+  code      String                @unique @db.VarChar(40)
+  status    TenantStatus          @default(ACTIVE)
+  planId    String?               @map("plan_id") @db.Char(36)
+  createdAt DateTime              @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt DateTime              @updatedAt @map("updated_at") @db.DateTime(3)
+  plan      BillingPlan?          @relation(fields: [planId], references: [id], onDelete: SetNull)
+  users     AdminUser[]
+  features  ClientTenantFeature[]
+
+  @@index([planId])
+}
+
+model ClientTenantFeature {
+  id             String       @id @default(uuid()) @db.Char(36)
+  clientTenantId String       @map("client_tenant_id") @db.Char(36)
+  featureId      String       @map("feature_id") @db.Char(36)
+  enabled        Boolean      @default(false)
+  clientTenant   ClientTenant @relation(fields: [clientTenantId], references: [id], onDelete: Cascade)
+  feature        Feature      @relation(fields: [featureId], references: [id], onDelete: Cascade)
+
+  @@unique([clientTenantId, featureId])
+}
+
 model CustomerCategory {
   id          String   @id @default(uuid()) @db.Char(36)
   name        String   @unique @db.VarChar(100)
@@ -374,11 +402,12 @@ model CustomerCategory {
 }
 
 model Feature {
-  id          String          @id @default(uuid()) @db.Char(36)
-  key         String          @unique @db.VarChar(80)
-  name        String          @db.VarChar(150)
-  description String?         @db.VarChar(255)
-  tenants     TenantFeature[]
+  id            String                @id @default(uuid()) @db.Char(36)
+  key           String                @unique @db.VarChar(80)
+  name          String                @db.VarChar(150)
+  description   String?               @db.VarChar(255)
+  tenants       TenantFeature[]
+  clientTenants ClientTenantFeature[]
 }
 
 model TenantFeature {
@@ -396,20 +425,21 @@ model TenantFeature {
 }
 
 model Page {
-  id          String              @id @default(uuid()) @db.Char(36)
-  key         String              @unique @db.VarChar(80)
-  name        String              @db.VarChar(150)
-  route       String              @db.VarChar(255)
-  section     String              @db.VarChar(100)
+  id          String               @id @default(uuid()) @db.Char(36)
+  key         String               @unique @db.VarChar(80)
+  name        String               @db.VarChar(150)
+  route       String               @db.VarChar(255)
+  section     String               @db.VarChar(100)
   permissions RolePagePermission[]
 }
 
 model RoleTemplate {
-  id          String              @id @default(uuid()) @db.Char(36)
-  tenantId    String              @map("tenant_id") @db.Char(36)
-  name        String              @db.VarChar(150)
-  tenant      Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id          String               @id @default(uuid()) @db.Char(36)
+  tenantId    String               @map("tenant_id") @db.Char(36)
+  name        String               @db.VarChar(150)
+  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   permissions RolePagePermission[]
+
   @@unique([tenantId, name])
   @@index([tenantId])
 }
@@ -421,6 +451,7 @@ model RolePagePermission {
   canView        Boolean      @default(false) @map("can_view")
   roleTemplate   RoleTemplate @relation(fields: [roleTemplateId], references: [id], onDelete: Cascade)
   page           Page         @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
   @@unique([roleTemplateId, pageId])
   @@index([roleTemplateId])
 }
@@ -468,6 +499,7 @@ model BillingPlan {
   billingOptions    BillingOption[]
   engagements       ProductEngagement[]
   subscriptionPlans SubscriptionPlan[]
+  clientTenants     ClientTenant[]
 
   @@map("billing_plans")
 }

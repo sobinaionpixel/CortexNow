@@ -148,6 +148,16 @@ export class TenantsService {
     });
   }
 
+  async listClientTenants() {
+    const existing = await this.prisma.clientTenant.count();
+    if (existing === 0) {
+      const setting = await this.prisma.setting.findUnique({ where: { key: 'app_settings' } });
+      const companyName = (setting?.value as { companyName?: string } | null)?.companyName?.trim();
+      if (companyName) await this.prisma.clientTenant.create({ data: { name: companyName, code: companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'client' } });
+    }
+    return this.prisma.clientTenant.findMany({ orderBy: { createdAt: 'desc' }, include: { plan: { select: { id: true, name: true, code: true } }, users: { select: { email: true, name: true }, take: 1 }, features: { where: { enabled: true }, include: { feature: { select: { key: true, name: true } } } } } });
+  }
+
   async getOverview() {
     const startOfMonth = new Date();
     startOfMonth.setUTCDate(1);
