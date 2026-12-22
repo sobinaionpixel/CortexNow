@@ -4,10 +4,12 @@ import { AuthController } from './auth.controller.js';
 import { AccountAuthController } from './account-auth.controller.js';
 import { CredentialsService } from './credentials.service.js';
 import { JwtAuth } from './jwt-auth.provider.js';
+import { EmailsModule } from '../emails/emails.module.js';
 import './authentication-types.js';
 
 @Module({
   imports: [
+    EmailsModule,
     // Used by the sign-in route only: 10 attempts per minute per IP address.
     ThrottlerModule.forRoot({
       throttlers: [{ ttl: 60_000, limit: 10 }],

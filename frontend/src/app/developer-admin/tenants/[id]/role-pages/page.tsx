@@ -1,0 +1,3 @@
+import Link from "next/link";
+export const instant = false;
+export default async function RolePages({params}:{params:Promise<{id:string}>}){const {id}=await params;return <><h1 className="text-3xl font-bold">Role Templates</h1><p className="mt-1 text-slate-500">Tenant page permissions</p><div className="mt-8 rounded-xl bg-white p-6 shadow-sm"><h2 className="text-xl font-semibold">Business Owner</h2><p className="mt-2 text-sm text-slate-500">Configure which pages this role can view.</p><Link href={`/developer-admin/tenants/${id}/role-pages/business-owner`} className="mt-5 inline-block rounded-lg bg-blue-600 px-4 py-2 text-white">Manage pages</Link></div></>}

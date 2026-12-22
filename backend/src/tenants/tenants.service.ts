@@ -44,6 +44,39 @@ export class TenantsService {
     private readonly auditLog: AuditLogService,
   ) {}
 
+  async listFeatures(tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) throw new NotFoundException('Tenant not found.');
+    const features = await this.prisma.feature.findMany({ orderBy: { name: 'asc' } });
+    const assigned = await this.prisma.tenantFeature.findMany({ where: { tenantId } });
+    const enabled = new Map(assigned.map((item) => [item.featureId, item.enabled]));
+    return features.map((feature) => ({ ...feature, enabled: enabled.get(feature.id) ?? false }));
+  }
+
+  async updateFeatures(tenantId: string, items: { featureId: string; enabled: boolean }[]) {
+    const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
+    if (!tenant) throw new NotFoundException('Tenant not found.');
+    await this.prisma.$transaction(items.map((item) => this.prisma.tenantFeature.upsert({
+      where: { tenantId_featureId: { tenantId, featureId: item.featureId } },
+      create: { tenantId, featureId: item.featureId, enabled: item.enabled },
+      update: { enabled: item.enabled },
+    })));
+    return this.listFeatures(tenantId);
+  }
+
+  async listRoleTemplates(tenantId: string) {
+    return this.prisma.roleTemplate.findMany({ where: { tenantId }, include: { permissions: { include: { page: true } } }, orderBy: { name: 'asc' } });
+  }
+
+  async createRoleTemplate(tenantId: string, name: string) {
+    return this.prisma.roleTemplate.create({ data: { tenantId, name: name.trim() } });
+  }
+
+  async updateRolePages(roleId: string, items: { pageId: string; canView: boolean }[]) {
+    await this.prisma.$transaction(items.map((item) => this.prisma.rolePagePermission.upsert({ where: { roleTemplateId_pageId: { roleTemplateId: roleId, pageId: item.pageId } }, create: { roleTemplateId: roleId, pageId: item.pageId, canView: item.canView }, update: { canView: item.canView } })));
+    return this.prisma.roleTemplate.findUnique({ where: { id: roleId }, include: { permissions: { include: { page: true } } } });
+  }
+
   async list() {
     const tenants = await this.prisma.tenant.findMany({
       // Newest customers should be visible first in the customer list.

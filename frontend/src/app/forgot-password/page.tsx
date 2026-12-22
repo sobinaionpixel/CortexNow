@@ -3,14 +3,17 @@
 import { useState, type FormEvent } from "react";
 import Link from "next/link";
 import { ArrowLeft, Mail } from "lucide-react";
+import { ApiError, requestPasswordReset } from "@/lib/api";
 
 export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+  const [error, setError] = useState<string | null>(null);
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setSubmitted(true);
+    setError(null);
+    try { await requestPasswordReset(email); setSubmitted(true); } catch (err) { setError(err instanceof ApiError ? err.message : "Could not send reset instructions."); }
   }
 
   return (
@@ -33,7 +36,7 @@ export default function ForgotPasswordPage() {
               <Mail className="absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-[#557184]" />
               <input id="email" type="email" required autoComplete="email" value={email} onChange={event => setEmail(event.target.value)} className="w-full rounded-full border border-zinc-300 py-3 pl-12 pr-4 text-sm outline-none focus:border-[#16788e]" placeholder="admin@cortexnow.local" />
             </div>
-            <button type="submit" className="mt-6 w-full rounded-full bg-[#0b6680] px-4 py-3 text-sm font-semibold text-white hover:bg-[#084e65]">Send reset link</button>
+            {error && <p className="mt-4 text-sm text-red-600">{error}</p>}<button type="submit" className="mt-6 w-full rounded-full bg-[#0b6680] px-4 py-3 text-sm font-semibold text-white hover:bg-[#084e65]">Send reset link</button>
           </form>
         )}
 

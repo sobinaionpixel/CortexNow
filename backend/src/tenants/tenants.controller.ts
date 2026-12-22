@@ -22,6 +22,23 @@ export class TenantsController {
     return this.tenants.getById(id);
   }
 
+  @Get(':id/features')
+  features(@Param('id') id: string) { return this.tenants.listFeatures(id); }
+
+  @Patch(':id/features')
+  updateFeatures(@Param('id') id: string, @Body() body: { items?: { featureId: string; enabled: boolean }[] }) {
+    return this.tenants.updateFeatures(id, Array.isArray(body?.items) ? body.items : []);
+  }
+
+  @Get(':id/role-templates')
+  roleTemplates(@Param('id') id: string) { return this.tenants.listRoleTemplates(id); }
+
+  @Post(':id/role-templates')
+  createRoleTemplate(@Param('id') id: string, @Body() body: { name?: string }) { return this.tenants.createRoleTemplate(id, body.name ?? 'Business Owner'); }
+
+  @Patch(':id/role-templates/:roleId/pages')
+  updateRolePages(@Param('roleId') roleId: string, @Body() body: { items?: { pageId: string; canView: boolean }[] }) { return this.tenants.updateRolePages(roleId, body.items ?? []); }
+
   @Post()
   create(@Body() body: Parameters<TenantsService['create']>[0], @CurrentUser() user: AuthUser) {
     return this.tenants.create(body, user.id);

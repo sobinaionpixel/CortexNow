@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Post, UnauthorizedException, UseGuards } from '@nestjs/common';
+import { Body, Controller, HttpCode, Post, UnauthorizedException, UseGuards, BadRequestException } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
 import { Public, TokenService } from '@nestjs/authentication';
 import { CredentialsService } from './credentials.service.js';
@@ -30,6 +30,20 @@ export class AuthController {
 
     const issued = await this.tokens.issue(user.id, { method: 'password' });
     return { ...issued, user };
+  }
+
+  @Post('forgot-password')
+  @HttpCode(204)
+  async forgotPassword(@Body() body: { email?: unknown }) {
+    if (typeof body?.email !== 'string') throw new BadRequestException('Enter a valid email address.');
+    await this.credentials.requestPasswordReset(body.email.trim().toLowerCase());
+  }
+
+  @Post('reset-password')
+  @HttpCode(204)
+  async resetPassword(@Body() body: { token?: unknown; newPassword?: unknown }) {
+    if (typeof body?.token !== 'string' || typeof body?.newPassword !== 'string' || body.newPassword.length < 8) throw new BadRequestException('Invalid or too-short password reset request.');
+    if (!(await this.credentials.resetPassword(body.token, body.newPassword))) throw new BadRequestException('This reset link is invalid or expired.');
   }
 
 }

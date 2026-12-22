@@ -103,3 +103,11 @@ export async function changePassword(currentPassword: string, newPassword: strin
     body: JSON.stringify({ currentPassword, newPassword }),
   });
 }
+
+export async function requestPasswordReset(email: string): Promise<void> {
+  await apiFetch<void>("/auth/forgot-password", { method: "POST", body: JSON.stringify({ email }) });
+}
+
+export async function resetPassword(token: string, newPassword: string): Promise<void> {
+  await apiFetch<void>("/auth/reset-password", { method: "POST", body: JSON.stringify({ token, newPassword }) });
+}
