@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { IndianRupee, Wallet, AlertTriangle } from "lucide-react";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, getStoredUser } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { KpiCard } from "@/components/ui/KpiCard";
 import { StatusBadge } from "@/components/ui/StatusBadge";
@@ -175,6 +175,13 @@ function BillingTrend({ trend }: { trend: TrendPoint[] }) {
 
 export default function DashboardPage() {
   const router = useRouter();
+  const currentUser = getStoredUser();
+  const isSuperAdmin = currentUser?.role === "SUPER_ADMIN";
+  const canSeeBilling = isSuperAdmin || (currentUser?.pagePermissions ?? []).includes("billing-payments");
+  const hasFeature = (key: string) => isSuperAdmin || (currentUser?.featurePermissions ?? []).includes(key);
+  const canSeeInvoices = canSeeBilling && hasFeature("route-invoices");
+  const canSeePayments = canSeeBilling && hasFeature("route-payments");
+  const canSeeVerification = canSeeBilling && hasFeature("route-payment-verification");
   const [data, setData] = useState<DashboardSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -182,6 +189,10 @@ export default function DashboardPage() {
   const overdueFilter = useDataTableFilter();
 
   useEffect(() => {
+    if (!canSeeBilling) {
+      setLoading(false);
+      return;
+    }
     apiFetch<DashboardSummary>("/dashboard/summary")
       .then(setData)
       .catch((err) => {
@@ -192,7 +203,7 @@ export default function DashboardPage() {
         setError(err instanceof ApiError ? err.message : "Could not load the dashboard.");
       })
       .finally(() => setLoading(false));
-  }, [router]);
+  }, [router, canSeeBilling]);
 
   if (loading) {
     return <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">Loading…</div>;
@@ -206,7 +217,18 @@ export default function DashboardPage() {
     );
   }
 
+  if (!canSeeBilling) {
+    return <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8"><h1 className="text-2xl font-semibold text-zinc-900">Dashboard</h1><p className="mt-2 text-sm text-zinc-500">Billing and invoice dashboard sections are unavailable because Billing &amp; Payments is not assigned.</p></div>;
+  }
+
   if (!data) return null;
+
+  const visibleStatusBreakdown = canSeePayments
+    ? data.statusBreakdown
+    : data.statusBreakdown.filter((row) => !["PAID", "PARTIALLY_PAID", "PARTIALLY PAID"].includes(row.status.toUpperCase()));
+  const visibleTrend = canSeePayments
+    ? data.trend
+    : data.trend.map((point) => ({ ...point, collected: 0 }));
 
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
@@ -223,27 +245,27 @@ export default function DashboardPage() {
       </header>
 
       <section className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
-        <KpiCard label="Billed this period" value={formatCurrency(data.totals.billed)} icon={IndianRupee} href="/invoices" />
-        <KpiCard
+        {canSeeInvoices && <KpiCard label="Billed this period" value={formatCurrency(data.totals.billed)} icon={IndianRupee} href="/invoices" />}
+        {canSeePayments && <KpiCard
           label="Collected this period"
           value={formatCurrency(data.totals.collected)}
           tone="ok"
           icon={Wallet}
           href="/payments/submissions"
-        />
-        <KpiCard
+        />}
+        {canSeeInvoices && <KpiCard
           label="Outstanding"
           value={formatCurrency(data.totals.outstanding)}
           tone="warn"
           icon={AlertTriangle}
           href="/invoices?status=OVERDUE"
-        />
+        />}
       </section>
 
       <section className="mt-8 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <Card title="Invoice status breakdown">
+        {canSeeInvoices && <Card title="Invoice status breakdown">
           <DataTable
-            rows={data.statusBreakdown}
+            rows={visibleStatusBreakdown}
             searchable={false}
             rowKey={(row) => row.status}
             empty="No invoices for this period yet."
@@ -260,15 +282,15 @@ export default function DashboardPage() {
               { label: "Amount", render: (r) => formatCurrency(r.totalAmount), align: "right" },
             ]}
           />
-        </Card>
+        </Card>}
 
-        <Card title="Billed vs. collected, last 6 periods">
-          <BillingTrend trend={data.trend} />
-        </Card>
+        {(canSeeInvoices || canSeePayments) && <Card title="Billed vs. collected, last 6 periods">
+          <BillingTrend trend={visibleTrend} />
+        </Card>}
       </section>
 
       <section className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <div>
+        {canSeeVerification && <div>
           <DataTableToolbar
             rows={data.paymentsAwaitingVerification}
             filter={paymentsFilter}
@@ -294,9 +316,9 @@ export default function DashboardPage() {
             />
           </Card>
           <DataTablePagination filter={paymentsFilter} />
-        </div>
+        </div>}
 
-        <div>
+        {canSeeInvoices && <div>
           <DataTableToolbar
             rows={data.overdueInvoices}
             filter={overdueFilter}
@@ -321,7 +343,7 @@ export default function DashboardPage() {
             />
           </Card>
           <DataTablePagination filter={overdueFilter} />
-        </div>
+        </div>}
       </section>
     </div>
   );
