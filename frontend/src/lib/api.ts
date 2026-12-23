@@ -7,6 +7,10 @@ export interface AuthUser {
   email: string;
   name: string;
   role: string;
+  tenantId?: string | null;
+  clientTenantId?: string | null;
+  pagePermissions?: string[];
+  featurePermissions?: string[];
 }
 
 export class ApiError extends Error {
@@ -26,6 +30,11 @@ export function getStoredUser(): AuthUser | null {
   if (typeof window === "undefined") return null;
   const raw = window.localStorage.getItem(USER_KEY);
   return raw ? (JSON.parse(raw) as AuthUser) : null;
+}
+
+export function hasFeaturePermission(feature: string): boolean {
+  const user = getStoredUser();
+  return user?.role === "SUPER_ADMIN" || (user?.featurePermissions ?? []).includes(feature);
 }
 
 export function clearSession() {
@@ -95,6 +104,12 @@ export async function login(email: string, password: string): Promise<AuthUser> 
   });
   setSession(data.accessToken, data.user);
   return data.user;
+}
+
+export async function refreshSessionUser(): Promise<AuthUser> {
+  const user = await apiFetch<AuthUser>("/auth/session", { method: "POST" });
+  window.localStorage.setItem(USER_KEY, JSON.stringify(user));
+  return user;
 }
 
 export async function changePassword(currentPassword: string, newPassword: string): Promise<void> {

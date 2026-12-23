@@ -216,6 +216,10 @@ model AdminUser {
   tenant           Tenant?       @relation(fields: [tenantId], references: [id], onDelete: SetNull)
   clientTenantId   String?       @map("client_tenant_id") @db.Char(36)
   clientTenant     ClientTenant? @relation(fields: [clientTenantId], references: [id], onDelete: SetNull)
+  roleTemplateId   String?       @map("role_template_id") @db.Char(36)
+  roleTemplate     RoleTemplate? @relation(fields: [roleTemplateId], references: [id], onDelete: SetNull)
+  pagePermissions   AdminPagePermission[]
+  featurePermissions AdminFeaturePermission[]
 
   sessions             AdminSession[]
   passwordResetTokens  PasswordResetToken[]
@@ -374,6 +378,7 @@ model ClientTenant {
   plan      BillingPlan?          @relation(fields: [planId], references: [id], onDelete: SetNull)
   users     AdminUser[]
   features  ClientTenantFeature[]
+  roleTemplates RoleTemplate[]
 
   @@index([planId])
 }
@@ -408,6 +413,7 @@ model Feature {
   description   String?               @db.VarChar(255)
   tenants       TenantFeature[]
   clientTenants ClientTenantFeature[]
+  adminPermissions AdminFeaturePermission[]
 }
 
 model TenantFeature {
@@ -431,17 +437,22 @@ model Page {
   route       String               @db.VarChar(255)
   section     String               @db.VarChar(100)
   permissions RolePagePermission[]
+  adminPermissions AdminPagePermission[]
 }
 
 model RoleTemplate {
   id          String               @id @default(uuid()) @db.Char(36)
-  tenantId    String               @map("tenant_id") @db.Char(36)
+  tenantId    String?              @map("tenant_id") @db.Char(36)
   name        String               @db.VarChar(150)
-  tenant      Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  tenant      Tenant?              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  clientTenantId String?            @map("client_tenant_id") @db.Char(36)
+  clientTenant   ClientTenant?      @relation(fields: [clientTenantId], references: [id], onDelete: Cascade)
   permissions RolePagePermission[]
+  users       AdminUser[]
 
   @@unique([tenantId, name])
   @@index([tenantId])
+  @@index([clientTenantId])
 }
 
 model RolePagePermission {
@@ -454,6 +465,26 @@ model RolePagePermission {
 
   @@unique([roleTemplateId, pageId])
   @@index([roleTemplateId])
+}
+
+model AdminPagePermission {
+  id        String @id @default(uuid()) @db.Char(36)
+  adminUserId String @map("admin_user_id") @db.Char(36)
+  pageId    String @map("page_id") @db.Char(36)
+  canView   Boolean @default(false) @map("can_view")
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  page Page @relation(fields: [pageId], references: [id], onDelete: Cascade)
+  @@unique([adminUserId, pageId])
+}
+
+model AdminFeaturePermission {
+  id        String @id @default(uuid()) @db.Char(36)
+  adminUserId String @map("admin_user_id") @db.Char(36)
+  featureId String @map("feature_id") @db.Char(36)
+  enabled   Boolean @default(false)
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  feature Feature @relation(fields: [featureId], references: [id], onDelete: Cascade)
+  @@unique([adminUserId, featureId])
 }
 
 model TenantContact {

@@ -28,6 +28,9 @@ export default function CustomerCategoriesPage() {
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
   const filter = useDataTableFilter();
+  const canCreate = true;
+  const canEdit = true;
+  const canDelete = true;
 
   const load = useCallback(() => {
     apiFetch<CategoryRow[]>("/customer-categories")
@@ -115,7 +118,7 @@ export default function CustomerCategoriesPage() {
             The industries CortexNow customers belong to — education, retail, healthcare and more.
           </p>
         </div>
-        <button
+        {canCreate && <button
           onClick={() => {
             if (showForm) {
               resetForm();
@@ -129,7 +132,7 @@ export default function CustomerCategoriesPage() {
         >
           <Plus className="h-4 w-4" />
           {showForm ? "Close" : "Add category"}
-        </button>
+        </button>}
       </header>
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
@@ -213,19 +216,11 @@ export default function CustomerCategoriesPage() {
                   label: "",
                   render: (r) => (
                     <div className="flex justify-end gap-3">
-                      <button
-                        onClick={() => startEdit(r)}
-                        className="text-xs font-medium text-zinc-500 hover:text-zinc-900 hover:underline"
-                      >
-                        Edit
-                      </button>
-                      <button
+                      {canEdit && <button
+                        onClick={() => startEdit(r)} className="text-xs font-medium text-zinc-500 hover:text-zinc-900 hover:underline">Edit</button>}
+                      {canDelete && <button
                         disabled={deletingId === r.id}
-                        onClick={() => handleDelete(r)}
-                        className="text-xs font-medium text-red-600 hover:underline disabled:opacity-50"
-                      >
-                        Delete
-                      </button>
+                        onClick={() => handleDelete(r)} className="text-xs font-medium text-red-600 hover:underline disabled:opacity-50">Delete</button>}
                     </div>
                   ),
                   align: "right",

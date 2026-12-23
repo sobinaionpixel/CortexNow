@@ -1,10 +1,11 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ChevronDown } from "lucide-react";
 import { NAV_SECTIONS, type NavGroup, type NavItem } from "@/lib/nav";
+import { getStoredUser } from "@/lib/api";
 
 /** A point the same width as an icon, so labels line up across sections. */
 function Dot({ active }: { active: boolean }) {
@@ -93,10 +94,78 @@ function NavGroupItem({ group, pathname, search }: { group: NavGroup; pathname: 
   );
 }
 
-export function Sidebar() {
+export function Sidebar({ user: sessionUser }: { user?: ReturnType<typeof getStoredUser> }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const search = searchParams.toString() ? `?${searchParams.toString()}` : "";
+  const user = sessionUser ?? getStoredUser();
+  const allowedPages = user?.role === "SUPER_ADMIN" ? null : new Set(user?.pagePermissions ?? []);
+  const allowedFeatures = user?.role === "SUPER_ADMIN" ? null : new Set(user?.featurePermissions ?? []);
+
+  const featureKeyForHref = (href: string) => {
+    const path = href.split("?")[0];
+    if (path === "/schools") return "route-all-customers";
+    if (path === "/schools/categories") return "route-industry-segments";
+    if (path === "/plans") return href.includes("tab=SERVICE") ? "route-services" : "route-products";
+    if (path === "/engagements") return "route-all-subscribers";
+    if (path === "/schools/counts") return "route-user-counts";
+    if (path === "/schools/counts/approval") return "route-count-approvals";
+    if (path === "/invoices") return "route-invoices";
+    if (path === "/payments/submissions") return "route-payments";
+    if (path === "/payments/verify") return "route-payment-verification";
+    if (path === "/receipts") return "route-receipts";
+    if (path === "/emails/reminders") return "route-payment-reminders";
+    if (path === "/reports") return "route-reports";
+    if (path === "/emails/templates") return "route-email-templates";
+    if (path === "/emails") return "route-email-logs";
+    if (path === "/audit") return "route-audit-logs";
+    if (path === "/settings") return "route-settings";
+    if (path === "/change-password") return "route-change-password";
+    return null;
+  };
+
+  const pageKeyForPath = (href: string) => {
+    const [path, query] = href.split("?");
+    if (path === "/dashboard") return "dashboard";
+    if (path.startsWith("/engagements") || path.startsWith("/schools/counts")) return "subscriptions";
+    if (path.startsWith("/schools")) return "customers";
+    if (path.startsWith("/plans")) return query === "tab=SERVICE" ? "services" : "products";
+    if (path.startsWith("/invoices") || path.startsWith("/payments") || path.startsWith("/receipts") || path.startsWith("/emails/reminders")) return "billing-payments";
+    if (path.startsWith("/reports")) return "reports";
+    if (path.startsWith("/settings") || path.startsWith("/audit") || path.startsWith("/emails")) return "settings";
+    return null;
+  };
+
+  const groupPageKey = (label: string) => ({
+    Customers: "customers",
+    Catalog: "catalog",
+    Subscriptions: "subscriptions",
+    "Billing & Payments": "billing-payments",
+    Administration: "settings",
+  } as Record<string, string>)[label] ?? null;
+
+  const visibleSections = useMemo(() => {
+    if (!allowedPages) return NAV_SECTIONS;
+    return NAV_SECTIONS.map((section) => ({
+      ...section,
+      items: section.items.filter((item) => {
+        const pages = "children" in item ? item.children : [item];
+        const parentKey = "children" in item ? groupPageKey(item.label) : null;
+        if (parentKey && allowedPages.has(parentKey)) return true;
+        return pages.some((page) => {
+          const key = pageKeyForPath(page.href);
+          const feature = featureKeyForHref(page.href);
+          return key !== null && (allowedPages.has(key) || ((key === "products" || key === "services") && allowedPages.has("catalog"))) && (!allowedFeatures || !feature || allowedFeatures.has(feature));
+        });
+      }).map((item) => "children" in item
+        ? { ...item, children: item.children.filter((page) => {
+          const key = pageKeyForPath(page.href) ?? "";
+          const feature = featureKeyForHref(page.href);
+          return (allowedPages.has(key) || ((key === "products" || key === "services") && allowedPages.has("catalog"))) && (!allowedFeatures || !feature || allowedFeatures.has(feature));
+        }) }
+        : item),
+    })).filter((section) => section.items.length > 0);
+  }, [user?.role, user?.pagePermissions, user?.featurePermissions]);
 
   return (
     <aside className="hidden h-full w-72 shrink-0 flex-col border-r border-zinc-200 bg-white lg:flex">
@@ -106,12 +175,12 @@ export function Sidebar() {
         </span>
         <div>
           <p className="text-sm font-semibold tracking-wide text-zinc-900">CortexNow</p>
-          <p className="text-xs text-zinc-400">Super Admin Panel</p>
+          <p className="text-xs text-zinc-400">{user?.role === "SUPER_ADMIN" ? "Super Admin Panel" : "Tenant Admin Panel"}</p>
         </div>
       </div>
 
       <nav className="flex-1 overflow-y-auto px-3 pb-6">
-        {NAV_SECTIONS.map((section) => (
+        {visibleSections.map((section) => (
           <div key={section.items.map((item) => item.label).join("-")} className="mb-5">
             {section.dividerBefore && <div className="mx-2 my-4 border-t border-zinc-200" />}
             <p className="px-2 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400">

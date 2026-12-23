@@ -38,6 +38,8 @@ export default function PaymentVerificationPage() {
   const [busyId, setBusyId] = useState<string | null>(null);
   const filter = useDataTableFilter();
   const [actionError, setActionError] = useState<string | null>(null);
+  const canApprove = true;
+  const canReject = true;
 
   function load() {
     apiFetch<PaymentRow[]>("/payments?status=SUBMITTED")
@@ -136,20 +138,20 @@ export default function PaymentVerificationPage() {
                           Duplicate ref
                         </span>
                       )}
-                      <button
+                      {canApprove && <button
                         onClick={() => decide(r.id, "APPROVED")}
                         disabled={busyId === r.id}
                         className="rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-emerald-700 disabled:opacity-50"
                       >
                         Approve
-                      </button>
-                      <button
+                      </button>}
+                      {canReject && <button
                         onClick={() => decide(r.id, "REJECTED")}
                         disabled={busyId === r.id}
                         className="rounded-md border border-red-200 px-3 py-1.5 text-xs font-medium text-red-600 hover:bg-red-50 disabled:opacity-50"
                       >
                         Reject
-                      </button>
+                      </button>}
                     </div>
                   ),
                   align: "right",

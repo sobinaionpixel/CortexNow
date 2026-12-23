@@ -1,14 +1,13 @@
 import { Body, Controller, HttpCode, Post, UnauthorizedException, UseGuards, BadRequestException } from '@nestjs/common';
 import { ThrottlerGuard } from '@nestjs/throttler';
-import { Public, TokenService } from '@nestjs/authentication';
-import { CredentialsService } from './credentials.service.js';
+import { CurrentUser, Public, TokenService } from '@nestjs/authentication';
+import { CredentialsService, type AuthUser } from './credentials.service.js';
 
 interface LoginBody {
   email?: unknown;
   password?: unknown;
 }
 
-@Public()
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -17,6 +16,7 @@ export class AuthController {
   ) {}
 
   @Post('login')
+  @Public()
   @UseGuards(ThrottlerGuard)
   @HttpCode(200)
   async login(@Body() body: LoginBody) {
@@ -32,7 +32,15 @@ export class AuthController {
     return { ...issued, user };
   }
 
+  @Post('session')
+  async session(@CurrentUser() user: AuthUser) {
+    const refreshed = await this.credentials.findById(user.id);
+    if (!refreshed) throw new UnauthorizedException('Session user is no longer active.');
+    return refreshed;
+  }
+
   @Post('forgot-password')
+  @Public()
   @HttpCode(204)
   async forgotPassword(@Body() body: { email?: unknown }) {
     if (typeof body?.email !== 'string') throw new BadRequestException('Enter a valid email address.');
@@ -40,6 +48,7 @@ export class AuthController {
   }
 
   @Post('reset-password')
+  @Public()
   @HttpCode(204)
   async resetPassword(@Body() body: { token?: unknown; newPassword?: unknown }) {
     if (typeof body?.token !== 'string' || typeof body?.newPassword !== 'string' || body.newPassword.length < 8) throw new BadRequestException('Invalid or too-short password reset request.');

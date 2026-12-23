@@ -1,10 +1,11 @@
 ﻿"use client";
 
 import { useEffect, useState, type FormEvent } from "react";
+
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Plus, X, Pencil, Trash2 } from "lucide-react";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, getStoredUser } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { DataTable, DataTableToolbar, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
 
@@ -82,6 +83,13 @@ export default function ProductsServicesPage() {
 function CatalogTab({ activeTab }: { activeTab: TabKey }) {
   const router = useRouter();
   const activeGroup = activeTab !== "SUBSCRIPTION_PLANS" ? activeTab : null;
+  const featurePrefix = activeTab === "PRODUCT" ? "products" : "services";
+  const currentUser = getStoredUser();
+  const routeFeature = activeTab === "PRODUCT" ? "route-products" : "route-services";
+  const featureAllowed = currentUser?.role === "SUPER_ADMIN" || (currentUser?.featurePermissions ?? []).includes(routeFeature);
+  const canCreate = true;
+  const canEdit = true;
+  const canDelete = true;
 
   const [plans, setPlans] = useState<PlanRow[] | null>(null);
   const [subPlans, setSubPlans] = useState<SubscriptionPlanRow[] | null>(null);
@@ -124,6 +132,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
   const [spSaving, setSpSaving] = useState(false);
 
   function loadPlans(group: CatalogGroup) {
+    if (!featureAllowed) return;
     apiFetch<PlanRow[]>(`/plans?group=${group}`)
       .then(setPlans)
       .catch((err) => {
@@ -133,6 +142,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
   }
 
   function loadSubscriptionPlans() {
+    if (!featureAllowed) return;
     apiFetch<SubscriptionPlanRow[]>("/subscription-plans")
       .then((rows) => setSubPlans(rows.filter((row) => row.plan.catalogGroup === "SERVICE")))
       .catch((err) => {
@@ -142,11 +152,13 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
   }
 
   useEffect(() => {
+    if (!featureAllowed) return;
     // Service billing options must only use services, never products.
     apiFetch<PlanRow[]>("/plans?group=SERVICE").then(setAllProducts).catch(() => {});
-  }, []);
+  }, [featureAllowed]);
 
   useEffect(() => {
+    if (!featureAllowed) return;
     if (activeTab === "SUBSCRIPTION_PLANS") {
       loadSubscriptionPlans();
     } else {
@@ -154,7 +166,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
       if (activeTab === "SERVICE") loadSubscriptionPlans();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeTab]);
+  }, [activeTab, featureAllowed]);
 
   function startEditPlan(plan: PlanRow) {
     router.push(`/plans/${plan.id}?edit=1`);
@@ -393,6 +405,19 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
 
   const planMeta = activeGroup ? PLAN_TABS.find((g) => g.key === activeGroup) : null;
 
+  if (!featureAllowed) {
+    return (
+      <div className="mx-auto max-w-5xl px-6 py-12">
+        <Card title="Feature not assigned">
+          <div className="p-8 text-center">
+            <h2 className="text-lg font-semibold text-zinc-900">Feature not assigned</h2>
+            <p className="mt-2 text-sm text-zinc-600">The Catalog page is available, but this Products or Services feature has not been assigned.</p>
+          </div>
+        </Card>
+      </div>
+    );
+  }
+
   return (
     <div className="mx-auto w-full max-w-6xl flex-1 px-6 py-8">
       <header className="flex items-center justify-between">
@@ -400,7 +425,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
           <h1 className="text-2xl font-semibold text-zinc-900">Products & Services</h1>
           <p className="mt-1 text-sm text-zinc-500">Define what you sell. Subscription plans set default pricing per product or service.</p>
         </div>
-        <button
+        {canCreate && <button
           onClick={() => {
             if (showForm) {
               setEditingSubPlanId(null);
@@ -415,7 +440,7 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
         >
           {showForm ? <X className="h-4 w-4" /> : <Plus className="h-4 w-4" />}
           {showForm ? "Close" : activeTab === "SUBSCRIPTION_PLANS" ? "Add subscription plan" : `Add ${planMeta?.label.toLowerCase().replace(/s$/, "") ?? "item"}`}
-        </button>
+        </button>}
       </header>
 
       <div className="mt-6 flex gap-2 border-b border-zinc-200">
@@ -517,12 +542,12 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
                       label: "Actions",
                       render: (r) => (
                         <span className="flex items-center justify-center gap-2">
-                          <button onClick={(e) => { e.stopPropagation(); startEditPlan(r); }} className="rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700" title="Edit">
+                          {canEdit && <button onClick={(e) => { e.stopPropagation(); startEditPlan(r); }} className="rounded p-1 text-zinc-500 hover:bg-zinc-100 hover:text-zinc-700" title="Edit">
                             <Pencil className="h-3.5 w-3.5" />
-                          </button>
-                          <button onClick={(e) => { e.stopPropagation(); deletePlan(r.id); }} className="rounded p-1 text-red-500 hover:bg-red-50 hover:text-red-700" title="Delete">
+                          </button>}
+                          {canDelete && <button onClick={(e) => { e.stopPropagation(); deletePlan(r.id); }} className="rounded p-1 text-red-500 hover:bg-red-50 hover:text-red-700" title="Delete">
                             <Trash2 className="h-3.5 w-3.5" />
-                          </button>
+                          </button>}
                         </span>
                       ),
                       align: "center",
@@ -624,13 +649,13 @@ function CatalogTab({ activeTab }: { activeTab: TabKey }) {
                       label: "Actions",
                       render: (r) => (
                         <span className="mx-auto flex w-fit items-center justify-center gap-2">
-                          <button type="button" onClick={() => editServiceBilling(r)} className="rounded px-2 py-0.5 text-xs text-indigo-600 hover:bg-indigo-50">Edit</button>
-                          <button
+                          {canEdit && <button type="button" onClick={() => editServiceBilling(r)} className="rounded px-2 py-0.5 text-xs text-indigo-600 hover:bg-indigo-50">Edit</button>}
+                          {canDelete && <button
                             onClick={() => deleteSubPlan(r.id)}
                             className="rounded px-2 py-0.5 text-xs text-red-600 hover:bg-red-50"
                           >
                             Delete
-                          </button>
+                          </button>}
                         </span>
                       ),
                       align: "center",
