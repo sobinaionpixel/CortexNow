@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { InvoicesService } from '../invoices/invoices.service.js';
+import type { AuthUser } from '../auth/credentials.service.js';
 
 @Injectable()
 export class DashboardService {
@@ -9,7 +10,13 @@ export class DashboardService {
     private readonly invoices: InvoicesService,
   ) {}
 
-  async getSummary(period?: string) {
+  async getSummary(period?: string, user?: AuthUser) {
+    const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+    const pagePermissions = new Set(user?.pagePermissions ?? []);
+    const featurePermissions = new Set(user?.featurePermissions ?? []);
+    const canInvoice = isSuperAdmin || (pagePermissions.has('billing-payments') && featurePermissions.has('route-invoices'));
+    const canPayment = isSuperAdmin || (pagePermissions.has('billing-payments') && featurePermissions.has('route-payments'));
+    const canVerification = isSuperAdmin || (pagePermissions.has('billing-payments') && featurePermissions.has('route-payment-verification'));
     await this.invoices.markOverdueInvoices();
 
     const resolvedPeriod = period ?? (await this.resolveLatestPeriod());
@@ -50,13 +57,13 @@ export class DashboardService {
 
     return {
       period: resolvedPeriod,
-      totals,
-      statusBreakdown: statusGroups.map((g) => ({
+      totals: { ...totals, collected: canPayment ? totals.collected : 0, billed: canInvoice ? totals.billed : 0, outstanding: canInvoice ? totals.outstanding : 0, invoiceCount: canInvoice ? totals.invoiceCount : 0 },
+      statusBreakdown: canInvoice ? statusGroups.filter((g) => canPayment || !['PAID', 'PARTIALLY_PAID', 'PARTIALLY PAID'].includes(g.status)).map((g) => ({
         status: g.status,
         count: g._count._all,
-        totalAmount: Number(g._sum.totalAmount ?? 0),
-      })),
-      paymentsAwaitingVerification: paymentsAwaiting.map((p) => ({
+        totalAmount: canPayment || !['PAID', 'PARTIALLY_PAID', 'PARTIALLY PAID'].includes(g.status) ? Number(g._sum.totalAmount ?? 0) : 0,
+      })) : [],
+      paymentsAwaitingVerification: canVerification ? paymentsAwaiting.map((p) => ({
         id: p.id,
         school: p.tenant?.name ?? '—',
         invoiceNumber: p.invoice?.invoiceNumber ?? '—',
@@ -64,16 +71,16 @@ export class DashboardService {
         transactionRef: p.transactionRef,
         status: p.status,
         submittedAt: p.submittedAt,
-      })),
-      overdueInvoices: overdueInvoices.map((i) => ({
+      })) : [],
+      overdueInvoices: canInvoice ? overdueInvoices.map((i) => ({
         id: i.id,
         school: i.tenant?.name ?? '—',
         invoiceNumber: i.invoiceNumber,
         dueDate: i.dueDate,
         totalAmount: Number(i.totalAmount),
         balanceDue: Number(i.balanceDue),
-      })),
-      trend,
+      })) : [],
+      trend: canInvoice || canPayment ? trend.map((point) => ({ ...point, billed: canInvoice ? point.billed : 0, collected: canPayment ? point.collected : 0, invoiceCount: canInvoice ? point.invoiceCount : 0 })) : [],
     };
   }
 
