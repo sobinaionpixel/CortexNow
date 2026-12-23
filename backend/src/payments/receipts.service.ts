@@ -3,6 +3,9 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { MailService } from '../emails/mail.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
 import { ReceiptPdfService } from './receipt-pdf.service.js';
+import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
+import { SettingsService } from '../settings/settings.service.js';
+import { companyVars, greetingName } from '../emails/template-vars.js';
 import { calendarDate, optionalText, positiveMoney } from '../common/validation.js';
 
 @Injectable()
@@ -12,6 +15,8 @@ export class ReceiptsService {
     private readonly mail: MailService,
     private readonly auditLog: AuditLogService,
     private readonly receiptPdf: ReceiptPdfService,
+    private readonly templateDefinitions: EmailTemplateDefinitionsService,
+    private readonly settings: SettingsService,
   ) {}
 
   async list() {
@@ -190,12 +195,20 @@ export class ReceiptsService {
 
     const invoiceNumbers = receipt.items.map((i) => i.invoice.invoiceNumber).join(', ');
     const pdf = await this.receiptPdf.generate(id).catch(() => null);
+    const templated = await this.templateDefinitions.render('PAYMENT_RECEIPT', {
+      contactName: greetingName(contact, receipt.tenant.name),
+      customerName: receipt.tenant.name,
+      receiptNumber: receipt.receiptNumber,
+      invoiceNumber: invoiceNumbers,
+      amountReceived: String(receipt.amountReceived),
+      ...companyVars(await this.settings.get()),
+    });
 
     const emailLog = await this.mail.send({
       type: 'RECEIPT',
       toEmail: contact.email,
-      subject: `Receipt ${receipt.receiptNumber} — ${receipt.tenant.name}`,
-      body: `Receipt ${receipt.receiptNumber} for payment against ${invoiceNumbers} has been issued to ${receipt.tenant.name}. Amount received: ₹${receipt.amountReceived}.`,
+      subject: templated?.subject ?? `Receipt ${receipt.receiptNumber} — ${receipt.tenant.name}`,
+      body: templated?.body ?? `Receipt ${receipt.receiptNumber} for payment against ${invoiceNumbers} has been issued to ${receipt.tenant.name}. Amount received: ₹${receipt.amountReceived}.`,
       details: [
         { label: 'Receipt number', value: receipt.receiptNumber },
         { label: 'Invoice(s)', value: invoiceNumbers },

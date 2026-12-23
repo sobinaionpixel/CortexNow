@@ -165,6 +165,11 @@ export class MailService {
     amountDue?: number,
     invoiceId?: string | null,
   ): Promise<import('./email-templates.js').PaymentDetails | undefined> {
+    // With an online payment gateway on, Pay Now takes the customer straight to it.
+    if (invoiceId && (await this.prisma.paymentGateway.count({ where: { isActive: true } })) > 0) {
+      return { payNowUrl: `${process.env.FRONTEND_URL?.trim() || 'http://localhost:3001'}/pay/${invoiceId}`, onlinePayment: true };
+    }
+
     const upiVpa = raw.upiVpa?.trim() || undefined;
     const bankName = raw.bankName?.trim() || undefined;
     const bankBranch = raw.bankBranch?.trim() || undefined;

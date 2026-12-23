@@ -5,6 +5,7 @@ import { MailService } from './mail.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { listTemplateTypes, renderEmailTemplate } from './email-templates.js';
 import { EmailTemplateDefinitionsService } from './email-templates.service.js';
+import { companyVars, greetingName, payNowUrl } from './template-vars.js';
 
 @Injectable()
 export class EmailLogsService {
@@ -139,10 +140,13 @@ export class EmailLogsService {
 
     const today = new Date().toISOString().slice(0, 10);
     const reminderVars = {
+      contactName: greetingName(contact, invoice.tenant?.name ?? '-'),
       invoiceNumber: invoice.invoiceNumber ?? '-',
       customerName: invoice.tenant?.name ?? '-',
       balanceDue: String(invoice.balanceDue),
       dueDate: invoice.dueDate?.toISOString().slice(0, 10) ?? '-',
+      payNowUrl: payNowUrl(invoice.id),
+      ...companyVars(await this.settings.get()),
     };
     const reminderTemplated = await this.templateDefinitions.render('PAYMENT_REMINDER', reminderVars);
     return this.mail.send({

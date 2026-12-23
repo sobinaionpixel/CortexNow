@@ -4,6 +4,7 @@ import { AuditLogService } from '../common/audit-log.service.js';
 import { MailService } from '../emails/mail.service.js';
 import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { companyVars, greetingName, payNowUrl } from '../emails/template-vars.js';
 import { InvoicePdfService } from './invoice-pdf.service.js';
 import { optionalText } from '../common/validation.js';
 
@@ -185,12 +186,21 @@ export class InvoicesService {
     const amountPaid = Number(invoice.amountPaid ?? 0);
     const balanceDue = Number(invoice.balanceDue);
     const dueDate = invoice.dueDate?.toISOString().slice(0, 10) ?? '—';
+    const templated = await this.templateDefinitions.render('PAYMENT_REMINDER', {
+      contactName: greetingName(contact, invoice.tenant.name),
+      customerName: invoice.tenant.name,
+      invoiceNumber: invoice.invoiceNumber ?? '—',
+      balanceDue: String(balanceDue),
+      dueDate,
+      payNowUrl: payNowUrl(invoice.id),
+      ...companyVars(appSettings),
+    });
 
     const emailLog = await this.mail.send({
-      type: 'INVOICE',
+      type: 'REMINDER',
       toEmail: contact.email,
-      subject: `Payment reminder: Balance due on Invoice ${invoice.invoiceNumber} — ${invoice.tenant.name}`,
-      body: `Dear ${invoice.tenant.name},\n\nThis is a reminder that invoice ${invoice.invoiceNumber} has an outstanding balance of ₹${balanceDue}.\n\nAmount paid so far: ₹${amountPaid}\nBalance remaining: ₹${balanceDue}\nDue date: ${dueDate}\n\nPlease arrange payment at your earliest convenience.\n\n${appSettings.companyName || 'CortexNow'}`,
+      subject: templated?.subject ?? `Payment reminder: Balance due on Invoice ${invoice.invoiceNumber} — ${invoice.tenant.name}`,
+      body: templated?.body ?? `Dear ${invoice.tenant.name},\n\nThis is a reminder that invoice ${invoice.invoiceNumber} has an outstanding balance of ₹${balanceDue}.\n\nAmount paid so far: ₹${amountPaid}\nBalance remaining: ₹${balanceDue}\nDue date: ${dueDate}\n\nPlease arrange payment at your earliest convenience.\n\n${appSettings.companyName || 'CortexNow'}`,
       details: [
         { label: 'Invoice number', value: invoice.invoiceNumber ?? '—' },
         { label: 'Customer', value: invoice.tenant.name },
@@ -236,12 +246,14 @@ export class InvoicesService {
 
     const appSettings = await this.settings.get();
     const vars = {
+      contactName: greetingName(contact, invoice.tenant.name),
       invoiceNumber: invoice.invoiceNumber ?? '—',
       customerName: invoice.tenant.name,
       billingPeriod: invoice.billingPeriod,
       totalDue: String(invoice.totalAmount),
       dueDate: invoice.dueDate?.toISOString().slice(0, 10) ?? '—',
-      companyName: appSettings.companyName || 'CortexNow',
+      payNowUrl: payNowUrl(invoice.id),
+      ...companyVars(appSettings),
     };
     const templated = await this.templateDefinitions.render('INVOICE_ISSUED', vars);
 

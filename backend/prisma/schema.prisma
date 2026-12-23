@@ -130,6 +130,25 @@ enum PaymentMethodType {
   BANK_TRANSFER
 }
 
+enum PaymentSource {
+  MANUAL
+  GATEWAY
+}
+
+enum GatewayMode {
+  TEST
+  LIVE
+}
+
+enum GatewayAttemptStatus {
+  CREATED // checkout created at the gateway, customer has not paid yet
+  PROCESSING // payment confirmed by the gateway, being recorded
+  PAID // payment recorded, receipt generated
+  NEEDS_REVIEW // money received but could not be applied automatically (e.g. invoice cancelled meanwhile)
+  FAILED
+  EXPIRED
+}
+
 enum PaymentStatus {
   SUBMITTED
   UNDER_VERIFICATION
@@ -767,15 +786,16 @@ model Invoice {
   issuedBy       AdminUser?      @relation(fields: [issuedById], references: [id], onDelete: Restrict)
   pdfFile        StoredFile?     @relation(fields: [pdfFileId], references: [id], onDelete: Restrict)
 
-  schools       InvoiceSchool[]
-  items         InvoiceItem[]
-  creditNotes   CreditNote[]
-  payments      Payment[]
-  allocations   PaymentAllocation[]
-  creditEntries AccountCreditEntry[]
-  receiptItems  ReceiptItem[]
-  accessTokens  InvoiceAccessToken[]
-  emailLogs     EmailLog[]
+  schools         InvoiceSchool[]
+  items           InvoiceItem[]
+  creditNotes     CreditNote[]
+  payments        Payment[]
+  allocations     PaymentAllocation[]
+  creditEntries   AccountCreditEntry[]
+  receiptItems    ReceiptItem[]
+  accessTokens    InvoiceAccessToken[]
+  emailLogs       EmailLog[]
+  gatewayAttempts GatewayPaymentAttempt[]
 
   @@index([billingAccountId, billingPeriod])
   @@index([tenantId, periodStart])
@@ -920,6 +940,8 @@ model Payment {
   submittedViaTokenId String?       @map("submitted_via_token_id") @db.Char(36)
   submittedAt         DateTime      @default(now()) @map("submitted_at") @db.DateTime(3)
   updatedAt           DateTime      @updatedAt @map("updated_at") @db.DateTime(3)
+  /// MANUAL: recorded by the admin from a UTR. GATEWAY: confirmed by an online payment gateway.
+  source              PaymentSource @default(MANUAL)
 
   billingAccount    BillingAccount      @relation(fields: [billingAccountId], references: [id], onDelete: Restrict)
   tenant            Tenant?             @relation(fields: [tenantId], references: [id], onDelete: Restrict)
@@ -928,10 +950,11 @@ model Payment {
   proofFile         StoredFile?         @relation(fields: [proofFileId], references: [id], onDelete: Restrict)
   submittedViaToken InvoiceAccessToken? @relation(fields: [submittedViaTokenId], references: [id], onDelete: Restrict)
 
-  verifications PaymentVerification[]
-  allocations   PaymentAllocation[]
-  creditEntries AccountCreditEntry[]
-  receipts      Receipt[]
+  verifications  PaymentVerification[]
+  allocations    PaymentAllocation[]
+  creditEntries  AccountCreditEntry[]
+  receipts       Receipt[]
+  gatewayAttempt GatewayPaymentAttempt?
 
   @@index([billingAccountId, status])
   @@index([invoiceId, status])
@@ -1292,4 +1315,85 @@ model InstallmentSchedule {
   @@unique([engagementId, installmentNumber])
   @@index([engagementId])
   @@map("installment_schedules")
+}
+
+// ─── Online payment gateways ────────────────────────────────────────────────
+// One row per gateway configured in this client's copy of the app. At most one
+// is active at a time; with none active, invoices use the manual UTR flow.
+
+model PaymentGateway {
+  id               String      @id @default(uuid()) @db.Char(36)
+  /// Adapter key, e.g. "RAZORPAY". A string so new providers need no migration.
+  provider         String      @db.VarChar(30)
+  displayName      String      @map("display_name") @db.VarChar(100)
+  mode             GatewayMode @default(TEST)
+  isActive         Boolean     @default(false) @map("is_active")
+  /// Public key (e.g. Razorpay key_id). Safe to show.
+  keyId            String      @map("key_id") @db.VarChar(255)
+  /// Encrypted with AES-256-GCM; never returned by the API.
+  keySecretEnc     String      @map("key_secret_enc") @db.Text
+  webhookSecretEnc String?     @map("webhook_secret_enc") @db.Text
+  lastTestedAt     DateTime?   @map("last_tested_at") @db.DateTime(3)
+  lastTestOk       Boolean?    @map("last_test_ok")
+  lastTestMessage  String?     @map("last_test_message") @db.VarChar(500)
+  createdAt        DateTime    @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime    @updatedAt @map("updated_at") @db.DateTime(3)
+
+  attempts      GatewayPaymentAttempt[]
+  webhookEvents GatewayWebhookEvent[]
+
+  @@map("payment_gateways")
+}
+
+/// One checkout started at the gateway for an invoice. Failed or abandoned
+/// attempts never touch the money tables: a Payment exists only once paid.
+model GatewayPaymentAttempt {
+  id               String               @id @default(uuid()) @db.Char(36)
+  gatewayId        String               @map("gateway_id") @db.Char(36)
+  invoiceId        String               @map("invoice_id") @db.Char(36)
+  status           GatewayAttemptStatus @default(CREATED)
+  /// Set by the server from the invoice balance, never by the browser.
+  amount           Decimal              @db.Decimal(12, 2)
+  currency         String               @default("INR") @db.Char(3)
+  /// The gateway's checkout id (Razorpay payment link id).
+  gatewayOrderId   String               @unique @map("gateway_order_id") @db.VarChar(100)
+  gatewayPaymentId String?              @unique @map("gateway_payment_id") @db.VarChar(100)
+  checkoutUrl      String               @map("checkout_url") @db.VarChar(500)
+  method           String?              @db.VarChar(40)
+  amountPaid       Decimal?             @map("amount_paid") @db.Decimal(12, 2)
+  failureReason    String?              @map("failure_reason") @db.VarChar(500)
+  paymentId        String?              @unique @map("payment_id") @db.Char(36)
+  expiresAt        DateTime             @map("expires_at") @db.DateTime(3)
+  paidAt           DateTime?            @map("paid_at") @db.DateTime(3)
+  createdAt        DateTime             @default(now()) @map("created_at") @db.DateTime(3)
+  updatedAt        DateTime             @updatedAt @map("updated_at") @db.DateTime(3)
+
+  gateway PaymentGateway @relation(fields: [gatewayId], references: [id], onDelete: Restrict)
+  invoice Invoice        @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  payment Payment?       @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([invoiceId, status])
+  @@index([status, createdAt])
+  @@index([gatewayId])
+  @@map("gateway_payment_attempts")
+}
+
+/// Every webhook received, stored before it is processed, so a repeated event is never applied twice.
+model GatewayWebhookEvent {
+  id              String    @id @default(uuid()) @db.Char(36)
+  gatewayId       String?   @map("gateway_id") @db.Char(36)
+  provider        String    @db.VarChar(30)
+  providerEventId String    @map("provider_event_id") @db.VarChar(150)
+  eventType       String    @map("event_type") @db.VarChar(80)
+  signatureValid  Boolean   @map("signature_valid")
+  payload         Json
+  processedAt     DateTime? @map("processed_at") @db.DateTime(3)
+  processingError String?   @map("processing_error") @db.VarChar(1000)
+  receivedAt      DateTime  @default(now()) @map("received_at") @db.DateTime(3)
+
+  gateway PaymentGateway? @relation(fields: [gatewayId], references: [id], onDelete: SetNull)
+
+  @@unique([provider, providerEventId])
+  @@index([gatewayId])
+  @@map("gateway_webhook_events")
 }

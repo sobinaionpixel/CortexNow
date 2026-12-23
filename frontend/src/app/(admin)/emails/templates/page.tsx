@@ -104,7 +104,7 @@ function EditorModal({
               <textarea
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                rows={4}
+                rows={16}
                 className="mt-1 w-full rounded-md border border-zinc-300 px-3 py-2 text-sm focus:border-zinc-500 focus:outline-none"
               />
             </label>
@@ -112,6 +112,10 @@ function EditorModal({
 
           <p className="mt-2 text-xs text-zinc-400">
             Available variables: {template.variables.map((v) => `{{${v}}}`).join(", ")}
+          </p>
+          <p className="mt-1 text-xs text-zinc-400">
+            A line with only <code>---</code> splits the body: the details and the Pay Now box appear between the
+            two parts.
           </p>
 
           <label className="mt-3 flex items-center gap-2 text-sm text-zinc-600">

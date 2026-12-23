@@ -18,6 +18,7 @@ import {
   BarChart3,
   ScrollText,
   Settings,
+  CreditCard,
   type LucideIcon,
 } from "lucide-react";
 
@@ -100,6 +101,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { label: "Payment Verification", href: "/payments/verify", icon: ShieldCheck },
           { label: "Receipts", href: "/receipts", icon: Receipt },
           { label: "Payment Reminders", href: "/emails/reminders", icon: Bell },
+          { label: "Payment Gateways", href: "/payment-gateways", icon: CreditCard },
         ],
       },
     ],

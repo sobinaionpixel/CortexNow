@@ -9,7 +9,9 @@ import { SubscriptionsService } from '../src/subscriptions/subscriptions.service
 import { EngagementsService, type CreateEngagementInput } from '../src/engagements/engagements.service.js';
 import { ProformasService } from '../src/invoices/proformas.service.js';
 import { PaymentsService } from '../src/payments/payments.service.js';
+import { ReceiptsService } from '../src/payments/receipts.service.js';
 import { InvoicePdfService } from '../src/invoices/invoice-pdf.service.js';
+import type { PaymentGatewaysService } from '../src/payment-gateways/payment-gateways.service.js';
 import { ReceiptPdfService } from '../src/payments/receipt-pdf.service.js';
 import { DashboardService } from '../src/dashboard/dashboard.service.js';
 import { InvoicesService } from '../src/invoices/invoices.service.js';
@@ -42,19 +44,24 @@ describe.skipIf(!url)('billing workflow', () => {
     payments.record({ invoiceId, amountSubmitted, transactionRef: key + ref, paymentDate }, admin);
   const approve = (id: string) => payments.verify(id, 'APPROVED', {}, admin);
   const get = (id: string) => db.invoice.findUniqueOrThrow({ where: { id } });
+  /** Online payments off: invoices carry the bank/UPI QR as before. */
+  const gatewaysOff = { activeSummary: async () => ({ enabled: false as const }) } as unknown as PaymentGatewaysService;
+
   beforeAll(async () => {
     const target = new URL(url!);
     if (target.hostname !== '127.0.0.1' || target.pathname !== '/cortex_test') throw new Error('Use a local cortex_test database');
     db = new PrismaService({ datasourceUrl: url });
     const audit = new AuditLogService(db);
     const seq = new NumberSequenceService(db);
-    const pdf = new InvoicePdfService(db, settings);
+    const pdf = new InvoicePdfService(db, settings, gatewaysOff);
     tenants = new TenantsService(db, audit);
     plans = new BillingPlansService(db, audit);
     agreements = new EngagementsService(db, audit);
     templates = new SubscriptionPlansService(db, audit);
     counts = new SubscriptionsService(db, audit);
-    payments = new PaymentsService(db, seq, audit, settings);
+    // Receipts are emailed on approval; the workflow tests do not send mail.
+    const receiptMail = { sendEmail: async () => ({ status: 'SENT' }) } as unknown as ReceiptsService;
+    payments = new PaymentsService(db, seq, audit, settings, receiptMail);
     billing = new ProformasService(db, seq, audit, null!, null!, settings, pdf);
     invoices = new InvoicesService(db, audit, null!, null!, settings, pdf);
     dashboard = new DashboardService(db, invoices);
@@ -178,7 +185,7 @@ describe.skipIf(!url)('billing workflow', () => {
     const receipt = await db.receipt.findFirstOrThrow({ where: { paymentId: p.id } });
     const item = await db.invoiceItem.findFirstOrThrow({ where: { invoiceId: id, itemType: 'CATALOG_ITEM' } });
     expect([Number(item.quantity), Number(item.unitPrice), Number(item.amount)]).toEqual([500, 20, 10000]);
-    for (const file of [await new InvoicePdfService(db, settings).generate(id), await new ReceiptPdfService(db, settings).generate(receipt.id)]) {
+    for (const file of [await new InvoicePdfService(db, settings, gatewaysOff).generate(id), await new ReceiptPdfService(db, settings).generate(receipt.id)]) {
       expect(file.buffer.subarray(0, 5).toString()).toBe('%PDF-');
       expect(file.buffer.length).toBeGreaterThan(1000);
     }
