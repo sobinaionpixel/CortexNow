@@ -14,6 +14,8 @@ export interface PaymentDetails {
   ifsc?: string;
   qrCodeDataUrl?: string;
   payNowUrl?: string;
+  /** True when Pay Now opens an online payment gateway instead of bank details. */
+  onlinePayment?: boolean;
 }
 
 export interface EmailTemplateContext {
@@ -66,10 +68,18 @@ function escapeHtml(value: string): string {
     .replace(/'/g, '&#39;');
 }
 
+/** Web addresses in an (already escaped) line become links. */
+function linkify(escaped: string): string {
+  return escaped.replace(
+    /\bhttps?:\/\/[^\s<]+[^\s<.,;:!?)]/g,
+    (url) => `<a href="${url}" target="_blank" style="color:#2563eb;word-break:break-all;">${url}</a>`,
+  );
+}
+
 function bodyToHtml(value: string): string {
   return value
     .split(/\r?\n/)
-    .map((line) => escapeHtml(line))
+    .map((line) => linkify(escapeHtml(line)))
     .join('<br />');
 }
 
@@ -159,7 +169,11 @@ export function renderEmailTemplate(ctx: EmailTemplateContext): RenderedEmail {
                         <tr>
                           <td>
                             <a href="${escapeHtml(pd.payNowUrl)}" target="_blank" style="display:inline-block;background-color:#059669;color:#ffffff;font-size:14px;font-weight:600;text-decoration:none;padding:12px 22px;border-radius:8px;">Pay Now</a>
-                            <p style="margin:10px 0 0;font-size:12px;color:#6b7280;">View the page to scan the QR code or use the bank details &mdash; only one is needed to pay.</p>
+                            <p style="margin:10px 0 0;font-size:12px;color:#6b7280;">${
+                              pd.onlinePayment
+                                ? 'Pay securely online by UPI, card or net banking. Your receipt is emailed as soon as the payment goes through.'
+                                : 'View the page to scan the QR code or use the bank details &mdash; only one is needed to pay.'
+                            }</p>
                           </td>
                         </tr>
                       </table>`
@@ -254,7 +268,8 @@ export function renderEmailTemplate(ctx: EmailTemplateContext): RenderedEmail {
   const paymentText =
     bankRows.length > 0 ? `\n\nPay now:\n${bankRows.map((r) => `${r.label}: ${r.value}`).join('\n')}` : '';
   const footerText = footerLines.length > 0 ? `\n${footerLines.join('\n')}` : '';
-  const text = `${companyName} — ${meta.label}\n\n${ctx.subject}\n\n${ctx.body}${detailsText}${paymentText}\n\n${footerText}\nThis is an automated message from ${companyName}. Please do not reply directly to this email.`;
+  const plainBody = ctx.body.replace(/\n---\n/g, '\n\n');
+  const text = `${companyName} — ${meta.label}\n\n${ctx.subject}\n\n${plainBody}${detailsText}${paymentText}\n\n${footerText}\nThis is an automated message from ${companyName}. Please do not reply directly to this email.`;
 
   return { subject: ctx.subject, html, text };
 }

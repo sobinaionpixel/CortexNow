@@ -4,6 +4,9 @@ import { Public } from '@nestjs/authentication';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { ReceiptPdfService } from '../payments/receipt-pdf.service.js';
+import { PaymentGatewaysService } from '../payment-gateways/payment-gateways.service.js';
+
+const PAYABLE_STATUSES = new Set(['ISSUED', 'PARTIALLY_PAID', 'OVERDUE']);
 
 /** Unauthenticated endpoint backing the "Pay Now" page linked from invoice/reminder emails. */
 @Controller('public/invoices')
@@ -12,6 +15,7 @@ export class PublicInvoicesController {
     private readonly prisma: PrismaService,
     private readonly settings: SettingsService,
     private readonly receiptPdf: ReceiptPdfService,
+    private readonly gateways: PaymentGatewaysService,
   ) {}
 
   @Public()
@@ -59,6 +63,9 @@ export class PublicInvoicesController {
       receipt: latestReceipt
         ? { id: latestReceipt.id, receiptNumber: latestReceipt.receiptNumber }
         : null,
+      payable: PAYABLE_STATUSES.has(invoice.status) && Number(invoice.balanceDue) > 0,
+      // When a gateway is on, the pay page sends the customer to it instead of showing bank details.
+      gateway: await this.gateways.activeSummary(),
     };
   }
 

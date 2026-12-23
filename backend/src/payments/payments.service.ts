@@ -1,9 +1,10 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import type { PaymentStatus, VerificationDecision } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NumberSequenceService } from '../common/number-sequence.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
 import { SettingsService } from '../settings/settings.service.js';
+import { ReceiptsService } from './receipts.service.js';
 import { calendarDate, isUniqueViolation, optionalText, positiveMoney, round2 } from '../common/validation.js';
 
 interface RecordPaymentInput {
@@ -30,11 +31,14 @@ function normaliseRef(ref: string) {
 
 @Injectable()
 export class PaymentsService {
+  private readonly logger = new Logger(PaymentsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly sequences: NumberSequenceService,
     private readonly auditLog: AuditLogService,
     private readonly settings: SettingsService,
+    private readonly receipts: ReceiptsService,
   ) {}
 
   async list(status?: string) {
@@ -56,6 +60,7 @@ export class PaymentsService {
       paymentDate: p.paymentDate,
       payerName: p.payerName,
       isDuplicateRef: p.isDuplicateRef,
+      source: p.source,
       submittedAt: p.submittedAt,
     }));
   }
@@ -85,6 +90,7 @@ export class PaymentsService {
       payerName: p.payerName,
       payerNote: p.payerNote,
       isDuplicateRef: p.isDuplicateRef,
+      source: p.source,
       submittedAt: p.submittedAt,
       verifications: p.verifications.map((v) => ({
         id: v.id,
@@ -340,10 +346,106 @@ export class PaymentsService {
         tenantId: payment.tenantId,
         after: { receiptNumber: result.receipt.receiptNumber, amountReceived: result.receipt.amountReceived },
       });
-
+      this.emailReceipt(result.receipt.id, adminId);
     }
 
     return result.payment;
+  }
+
+  /**
+   * Every approved payment's receipt is emailed to the customer straight away,
+   * whether the admin approved it or a payment gateway confirmed it. Sending
+   * runs in the background: a mail problem never undoes the approval, and the
+   * receipt can still be sent again from the Receipts page (the email log
+   * records the failure).
+   */
+  private emailReceipt(receiptId: string, adminId: string) {
+    this.receipts
+      .sendEmail(receiptId, adminId)
+      .catch((error) => this.logger.warn(`Receipt email failed: ${error instanceof Error ? error.message : error}`));
+  }
+
+  /**
+   * Records money confirmed by a payment gateway and approves it through the
+   * same verify() path the admin uses, so the invoice lock, duplicate checks,
+   * allocation, excess credit and receipt numbering all stay in one place.
+   *
+   * Safe to call twice for the same gateway payment: the second call returns
+   * the first result. When the invoice can no longer take payments (cancelled
+   * or already paid meanwhile) the payment is left SUBMITTED for the admin to
+   * review on the Payment Verification page, and the error is rethrown.
+   */
+  async recordGatewayPayment(input: {
+    invoiceId: string;
+    amount: number;
+    gatewayPaymentId: string;
+    gatewayLabel: string;
+    method: string | null;
+  }): Promise<{ paymentId: string; receiptId: string | null; receiptNumber: string | null }> {
+    const amount = round2(input.amount);
+    const invoice = await this.prisma.invoice.findUnique({ where: { id: input.invoiceId } });
+    if (!invoice) throw new NotFoundException('Invoice not found.');
+
+    // The single Super Admin owns automatic actions in the audit trail.
+    const owner = await this.prisma.adminUser.findFirst({
+      where: { role: 'SUPER_ADMIN', isActive: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    if (!owner) throw new BadRequestException('No active Super Admin account to record the payment under.');
+
+    let payment = await this.prisma.payment.findFirst({ where: { transactionRef: input.gatewayPaymentId } });
+    if (!payment) {
+      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
+      try {
+        payment = await this.prisma.payment.create({
+          data: {
+            billingAccountId: invoice.billingAccountId,
+            tenantId: invoice.tenantId,
+            invoiceId: invoice.id,
+            status: 'SUBMITTED',
+            source: 'GATEWAY',
+            amountSubmitted: amount,
+            paymentDate: new Date(`${today}T00:00:00.000Z`),
+            transactionRef: input.gatewayPaymentId,
+            payerNote: `Paid online via ${input.gatewayLabel}${input.method ? ` (${input.method})` : ''}.`,
+            hasAmountMismatch: amount !== Number(invoice.balanceDue),
+          },
+        });
+      } catch (error) {
+        // A simultaneous call (webhook and return page together) created it first.
+        if (!isUniqueViolation(error)) throw error;
+        payment = await this.prisma.payment.findFirstOrThrow({ where: { transactionRef: input.gatewayPaymentId } });
+      }
+      await this.auditLog.record({
+        actorId: owner.id,
+        action: 'PAYMENT_RECORDED',
+        entityType: 'Payment',
+        entityId: payment.id,
+        tenantId: invoice.tenantId,
+        after: { invoiceNumber: invoice.invoiceNumber, amount, transactionRef: input.gatewayPaymentId, source: 'GATEWAY' },
+      });
+    }
+
+    if (payment.status === 'SUBMITTED' || payment.status === 'UNDER_VERIFICATION') {
+      try {
+        await this.verify(
+          payment.id,
+          'APPROVED',
+          { verifiedAmount: amount, bankReference: input.gatewayPaymentId, notes: `Confirmed automatically by ${input.gatewayLabel}.` },
+          owner.id,
+        );
+      } catch (error) {
+        // A simultaneous call may have approved this gateway payment already: that is success.
+        const approved = await this.prisma.payment.findFirst({
+          where: { transactionRef: input.gatewayPaymentId, status: 'APPROVED' },
+        });
+        if (!approved) throw error;
+        payment = approved;
+      }
+    }
+
+    const receipt = await this.prisma.receipt.findFirst({ where: { paymentId: payment.id, voidedAt: null } });
+    return { paymentId: payment.id, receiptId: receipt?.id ?? null, receiptNumber: receipt?.receiptNumber ?? null };
   }
 
   async listPaymentMethods() {

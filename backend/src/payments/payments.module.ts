@@ -12,5 +12,6 @@ import { ReceiptPdfService } from './receipt-pdf.service.js';
   imports: [EmailsModule, SettingsModule, CommonModule],
   controllers: [PaymentsController, ReceiptsController],
   providers: [PaymentsService, ReceiptsService, ReceiptPdfService],
+  exports: [PaymentsService, ReceiptsService],
 })
 export class PaymentsModule {}

@@ -6,6 +6,8 @@ import { AppModule, ObserveInstrument } from './app.module.js';
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
     instrument: ObserveInstrument,
+    // Payment gateway webhooks are verified against the exact bytes received.
+    rawBody: true,
   });
   app.enableCors({ origin: process.env.FRONTEND_URL ?? 'http://localhost:3001' });
   app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads/' });

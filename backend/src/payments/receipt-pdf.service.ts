@@ -14,29 +14,25 @@ const MAX_IMAGE_BYTES = 2 * 1024 * 1024;
 const BOLD = 'Helvetica-Bold';
 const DEFAULT_LOGO_WIDTH = 150;
 const DEFAULT_LOGO_HEIGHT = 60;
-// The logo's rendered size comes entirely from Settings (logoWidth/logoHeight) — nothing here
-// overrides or caps those numbers. The logo lives in its own absolutely-positioned "slot" (see
-// `logoSlot`) that never participates in page layout, so its size can only ever change what's
-// drawn inside that invisible slot — it cannot move, resize or push the company-info block or
-// header height. SLOT_WIDTH is just the reserved layout space (not a logo size limit) — sized to
-// the recommended default logo width so the company-info text keeps its normal wrapping width. A
-// logo configured wider than this still draws at its full configured width; it just overlaps the
-// slot boundary and gets clipped by the slot's `overflow: hidden` instead of growing the header.
+// The header is a row of two separate, fixed-size containers: the logo box on the left and the
+// company box on the right, with free space between them. Neither can push into the other:
+// - The logo's size comes from Settings (logoWidth/logoHeight) and is drawn inside the logo box,
+//   which is clipped (overflow: hidden), so a larger logo never moves the company details.
+// - The company box has a fixed width, so a long name or address wraps onto more lines inside
+//   it instead of stretching across the page towards the logo.
 const SLOT_WIDTH = 150;
+/** Width of the company name/address/contact box (A4 content width is about 539pt). */
+const SELLER_WIDTH = 290;
 const HEADER_HEIGHT = 86;
 
 const styles = StyleSheet.create({
   page: { paddingTop: 28, paddingHorizontal: 28, paddingBottom: 44, fontSize: 8.5, color: '#18181b', fontFamily: 'Helvetica' },
-  // The header is a fixed-size, non-flex box. The logo lives in its own absolutely-positioned
-  // "slot" that never participates in layout, so its configured size can only ever change what's
-  // drawn inside that invisible slot — it cannot move, resize or push the company-info block.
-  header: { position: 'relative', marginBottom: 10, height: HEADER_HEIGHT },
+  header: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, height: HEADER_HEIGHT },
   logoSlot: {
-    position: 'absolute', top: 0, left: 0,
-    width: SLOT_WIDTH, height: HEADER_HEIGHT,
+    width: SLOT_WIDTH, height: HEADER_HEIGHT, flexShrink: 0,
     alignItems: 'flex-start', justifyContent: 'center', overflow: 'hidden',
   },
-  sellerBlock: { height: HEADER_HEIGHT, alignItems: 'flex-end', justifyContent: 'center', paddingLeft: SLOT_WIDTH + 16 },
+  sellerBlock: { width: SELLER_WIDTH, height: HEADER_HEIGHT, flexShrink: 0, alignItems: 'flex-end', justifyContent: 'center' },
   sellerName: { fontFamily: BOLD, fontSize: 15, marginBottom: 3, textAlign: 'right' },
   sellerLine: { fontSize: 8, color: '#3f3f46', textAlign: 'right', lineHeight: 1.35 },
   box: { borderWidth: 1, borderColor: BORDER, borderStyle: 'solid' },
@@ -303,7 +299,7 @@ export class ReceiptPdfService {
 
         // Header: logo left, company name/address right
         h(View, { style: styles.header },
-          logo ? h(View, { style: styles.logoSlot }, h(Image, { src: logo, style: logoStyle(config) })) : null,
+          h(View, { style: styles.logoSlot }, logo ? h(Image, { src: logo, style: logoStyle(config) }) : null),
           h(View, { style: styles.sellerBlock },
             h(Text, { style: styles.sellerName }, pdfText(sellerName)),
             h(Text, { style: styles.sellerLine }, pdfText(sellerAddress)),

@@ -8,9 +8,10 @@ import { InvoicesService } from './invoices.service.js';
 import { InvoicePdfService } from './invoice-pdf.service.js';
 import { PublicInvoicesController } from './public-invoices.controller.js';
 import { ReceiptPdfService } from '../payments/receipt-pdf.service.js';
+import { PaymentGatewaysModule } from '../payment-gateways/payment-gateways.module.js';
 
 @Module({
-  imports: [EmailsModule, SettingsModule],
+  imports: [EmailsModule, SettingsModule, PaymentGatewaysModule],
   controllers: [ProformasController, InvoicesController, PublicInvoicesController],
   providers: [ProformasService, InvoicesService, InvoicePdfService, ReceiptPdfService],
   exports: [InvoicesService],
