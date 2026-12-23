@@ -79,7 +79,13 @@ function linkify(escaped: string): string {
 function bodyToHtml(value: string): string {
   return value
     .split(/\r?\n/)
-    .map((line) => linkify(escapeHtml(line)))
+    .map((line) => {
+      if (line.includes('/reset-password?token=')) {
+        const url = escapeHtml(line.trim());
+        return '<a href="' + url + '" target="_blank" style="display:inline-block;background:#2563eb;color:#fff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">Set your password</a>';
+      }
+      return linkify(escapeHtml(line));
+    })
     .join('<br />');
 }
 

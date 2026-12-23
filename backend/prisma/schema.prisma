@@ -16,6 +16,7 @@ datasource db {
 enum AdminRole {
   SUPER_ADMIN
   BUSINESS_OWNER
+  STAFF
 }
 
 enum TenantStatus {

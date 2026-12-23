@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, ServiceUnavailableException } from '@nestjs/common';
 import type { DiscountType, Subscription, Prisma, ProductEngagement, BillingPlan, Tenant } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { NumberSequenceService } from '../common/number-sequence.service.js';
@@ -988,7 +988,7 @@ export class ProformasService {
     });
 
     if (emailLog.status === 'FAILED') {
-      throw new BadRequestException(emailLog.errorMessage ?? 'Could not send the email.');
+      throw new ServiceUnavailableException(emailLog.errorMessage ?? 'Email delivery is unavailable. Check the SMTP/ZeptoMail configuration.');
     }
 
     return { status: emailLog.status, toEmail: contact.email };

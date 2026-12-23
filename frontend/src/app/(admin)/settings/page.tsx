@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { apiFetch, ApiError, getToken } from "@/lib/api";
+import { apiFetch, ApiError, getToken, getStoredUser } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
@@ -105,6 +105,8 @@ export default function SettingsPage() {
   const [qrError, setQrError] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
+  const canEditBank = getStoredUser()?.role !== "STAFF" || getStoredUser()?.featurePermissions?.includes("settings-bank-account");
+  const canEditSmtp = getStoredUser()?.role !== "STAFF" || getStoredUser()?.featurePermissions?.includes("settings-smtp");
 
   useEffect(() => {
     apiFetch<AppSettings>("/settings")
@@ -340,7 +342,7 @@ export default function SettingsPage() {
           </div>
         </Card>
 
-        <Card title="Bank account information">
+        {canEditBank && <Card title="Bank account information">
           <div className="grid grid-cols-1 gap-4">
             <Field label="Account name" value={settings.bankAccountName} onChange={(v) => set("bankAccountName", v)} />
             <div className="grid grid-cols-2 gap-4">
@@ -402,9 +404,9 @@ export default function SettingsPage() {
               {qrError && <p className="mt-2 text-xs text-red-600">{qrError}</p>}
             </div>
           </div>
-        </Card>
+        </Card>}
 
-        <Card title="SMTP configuration">
+        {canEditSmtp && <Card title="SMTP configuration">
           <div className="grid grid-cols-1 gap-4">
             <div className="grid grid-cols-2 gap-4">
               <Field label="SMTP host" value={settings.smtpHost} onChange={(v) => set("smtpHost", v)} />
@@ -430,7 +432,7 @@ export default function SettingsPage() {
               </p>
             )}
           </div>
-        </Card>
+        </Card>}
 
         <Card title="Reminder schedule">
           <div className="grid grid-cols-2 gap-4">
