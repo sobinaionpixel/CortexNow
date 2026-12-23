@@ -18,5 +18,6 @@ import './authentication-types.js';
   ],
   controllers: [AuthController, AccountAuthController],
   providers: [CredentialsService, JwtAuth],
+  exports: [CredentialsService],
 })
 export class AuthModule {}

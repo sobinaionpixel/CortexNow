@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { apiFetch, ApiError } from "@/lib/api";
+import { apiFetch, ApiError, getStoredUser } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
 import { FileSpreadsheet, Search, X } from "lucide-react";
@@ -93,6 +93,8 @@ function StatTile({ label, value, active, onClick }: { label: string; value: num
 
 export default function SchoolsPage() {
   const router = useRouter();
+  const currentUser = getStoredUser();
+  const featureAllowed = currentUser?.role === "SUPER_ADMIN" || (currentUser?.featurePermissions ?? []).includes("route-all-customers");
   const [schools, setSchools] = useState<SchoolListItem[] | null>(null);
   const [categories, setCategories] = useState<CategoryOption[]>([]);
   const [overview, setOverview] = useState<Overview | null>(null);
@@ -121,6 +123,7 @@ export default function SchoolsPage() {
   });
 
   useEffect(() => {
+    if (!featureAllowed) return;
     apiFetch<SchoolListItem[]>("/schools")
       .then(setSchools)
       .catch((err) => {
@@ -132,7 +135,7 @@ export default function SchoolsPage() {
       });
     apiFetch<CategoryOption[]>("/customer-categories").then(setCategories).catch(() => {});
     apiFetch<Overview>("/schools/overview").then(setOverview).catch(() => {});
-  }, [router]);
+  }, [router, featureAllowed]);
 
   const filtered = useMemo(() => {
     if (!schools) return schools;
@@ -191,6 +194,10 @@ export default function SchoolsPage() {
     } catch {
       setError("Could not export customers to Excel.");
     }
+  }
+
+  if (!featureAllowed) {
+    return <div className="mx-auto max-w-5xl px-6 py-12"><Card title="Feature not assigned"><div className="p-8 text-center"><h2 className="text-lg font-semibold text-zinc-900">Feature not assigned</h2><p className="mt-2 text-sm text-zinc-600">The Customers page is available, but All Customers has not been assigned.</p></div></Card></div>;
   }
 
   return (

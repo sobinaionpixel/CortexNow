@@ -64,12 +64,12 @@ export class TenantsService {
     return this.listFeatures(tenantId);
   }
 
-  async listRoleTemplates(tenantId: string) {
-    return this.prisma.roleTemplate.findMany({ where: { tenantId }, include: { permissions: { include: { page: true } } }, orderBy: { name: 'asc' } });
+  async listRoleTemplates(clientTenantId: string) {
+    return this.prisma.roleTemplate.findMany({ where: { clientTenantId }, include: { permissions: { include: { page: true } } }, orderBy: { name: 'asc' } });
   }
 
-  async createRoleTemplate(tenantId: string, name: string) {
-    return this.prisma.roleTemplate.create({ data: { tenantId, name: name.trim() } });
+  async createRoleTemplate(clientTenantId: string, name: string) {
+    return this.prisma.roleTemplate.create({ data: { clientTenant: { connect: { id: clientTenantId } }, name: name.trim() } });
   }
 
   async updateRolePages(roleId: string, items: { pageId: string; canView: boolean }[]) {
@@ -155,7 +155,7 @@ export class TenantsService {
       const companyName = (setting?.value as { companyName?: string } | null)?.companyName?.trim();
       if (companyName) await this.prisma.clientTenant.create({ data: { name: companyName, code: companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 40) || 'client' } });
     }
-    return this.prisma.clientTenant.findMany({ orderBy: { createdAt: 'desc' }, include: { plan: { select: { id: true, name: true, code: true } }, users: { select: { email: true, name: true }, take: 1 }, features: { where: { enabled: true }, include: { feature: { select: { key: true, name: true } } } } } });
+    return this.prisma.clientTenant.findMany({ orderBy: { createdAt: 'desc' }, select: { id: true, name: true, code: true, status: true, plan: { select: { id: true, name: true, code: true } } } });
   }
 
   async getOverview() {

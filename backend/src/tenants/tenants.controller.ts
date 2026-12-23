@@ -2,10 +2,25 @@ import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import { CurrentUser } from '@nestjs/authentication';
 import type { AuthUser } from '../auth/credentials.service.js';
 import { TenantsService } from './tenants.service.js';
+import { CredentialsService } from '../auth/credentials.service.js';
 
 @Controller('schools')
 export class TenantsController {
-  constructor(private readonly tenants: TenantsService) {}
+  constructor(private readonly tenants: TenantsService, private readonly credentials: CredentialsService) {}
+
+  @Get('platform-clients/:clientId/admins')
+  listClientAdmins(@Param('clientId') clientId: string) { return this.credentials.listClientAdmins(clientId); }
+
+  @Post('platform-clients/:clientId/admins')
+  async registerClientAdmin(@Param('clientId') clientId: string, @Body() body: { name?: string; email?: string; password?: string; roleTemplateId?: string }) { if (!body.name || !body.email || !body.password) throw new Error('Name, email and password are required.'); return this.credentials.registerClientAdmin({ name: body.name, email: body.email, password: body.password, clientTenantId: clientId, roleTemplateId: body.roleTemplateId }); }
+
+  @Get('platform-clients/admins/:adminId/permissions')
+  adminPermissions(@Param('adminId') adminId: string) { return this.credentials.getAdminPermissions(adminId); }
+
+  @Patch('platform-clients/admins/:adminId/permissions')
+  saveAdminPermissions(@Param('adminId') adminId: string, @Body() body: { pages?: { pageId: string; canView: boolean }[]; features?: { featureId: string; enabled: boolean }[] }) {
+    return this.credentials.saveAdminPermissions(adminId, body.pages ?? [], body.features ?? []);
+  }
 
   @Get()
   list() {

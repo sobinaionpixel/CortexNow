@@ -40,6 +40,7 @@ export default function ReceiptsPage() {
 
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [emailError, setEmailError] = useState<string | null>(null);
+  const canSend = true;
 
   async function handleSendEmail(id: string) {
     setEmailError(null);
@@ -141,7 +142,7 @@ export default function ReceiptsPage() {
                 {
                   label: "Email",
                   align: "right",
-                  render: (r) => (
+                  render: (r) => canSend ? (
                     <button
                       type="button"
                       onClick={() => handleSendEmail(r.id)}
@@ -151,7 +152,7 @@ export default function ReceiptsPage() {
                     >
                       {r.emailSent ? <Check className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
                     </button>
-                  ),
+                  ) : null,
                 },
               ]}
             />

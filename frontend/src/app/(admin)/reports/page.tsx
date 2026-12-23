@@ -179,6 +179,8 @@ export default function ReportsPage() {
   const [schools, setSchools] = useState<SchoolOption[]>([]);
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const canExport = true;
+  const canPrint = true;
 
   const report = useMemo(() => REPORTS.find((r) => r.key === reportKey)!, [reportKey]);
 
@@ -225,7 +227,7 @@ export default function ReportsPage() {
             Billing, collections and outstanding balances across all customers and periods.
           </p>
         </div>
-        <PrintButton />
+        {canPrint && <PrintButton />}
       </header>
 
       <div className="mt-6 flex flex-wrap items-end gap-3 print:hidden">
@@ -276,13 +278,15 @@ export default function ReportsPage() {
             ))}
           </select>
         </div>
-        <button
-          onClick={exportCsv}
-          disabled={!rows || rows.length === 0}
-          className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
-        >
-          Export CSV
-        </button>
+        {canExport && (
+          <button
+            onClick={exportCsv}
+            disabled={!rows || rows.length === 0}
+            className="rounded-md border border-zinc-300 px-4 py-2 text-sm font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50"
+          >
+            Export CSV
+          </button>
+        )}
       </div>
 
       {error && <p className="mt-6 text-sm text-red-600">{error}</p>}
