@@ -30,7 +30,17 @@ export class EmailTemplateDefinitionsService {
     private readonly settings: SettingsService,
   ) {}
 
-  list() {
+  private async ensureAdminWelcomeTemplate() {
+    await this.prisma.emailTemplate.deleteMany({ where: { code: 'STAFF_WELCOME' } });
+    return this.prisma.emailTemplate.upsert({
+      where: { code: 'ADMIN_WELCOME' },
+      create: { code: 'ADMIN_WELCOME', type: 'OTHER', name: 'Admin welcome', description: 'Welcome email with a password setup link for tenant administrators.', subject: 'Welcome to {{companyName}}', body: 'Hello {{adminName}},\n\nYour CortexNow administrator account has been created. Use the password setup link below to choose your password:\n{{resetUrl}}\n\nThis link expires in 30 minutes.', variables: ['companyName', 'adminName', 'resetUrl'], isActive: true },
+      update: {},
+    });
+  }
+
+  async list() {
+    await this.ensureAdminWelcomeTemplate();
     return this.prisma.emailTemplate.findMany({ orderBy: { code: 'asc' } });
   }
 
@@ -42,6 +52,7 @@ export class EmailTemplateDefinitionsService {
 
   /** Renders the active template for `code` with real variables, or returns null if none exists / it's inactive. */
   async render(code: string, variables: Record<string, string>) {
+    if (code === 'ADMIN_WELCOME') await this.ensureAdminWelcomeTemplate();
     const template = await this.prisma.emailTemplate.findUnique({ where: { code } });
     if (!template || !template.isActive) return null;
     return {

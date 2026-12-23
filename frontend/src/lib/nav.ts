@@ -123,6 +123,7 @@ export const NAV_SECTIONS: NavSection[] = [
           { label: "Audit Logs", href: "/audit", icon: ScrollText },
           { label: "Settings", href: "/settings", icon: Settings },
           { label: "Change password", href: "/change-password", icon: ShieldCheck },
+          { label: "Staff & Permissions", href: "/staff", icon: Users },
         ],
       },
     ],

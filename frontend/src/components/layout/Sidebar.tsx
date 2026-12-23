@@ -115,6 +115,7 @@ export function Sidebar({ user: sessionUser }: { user?: ReturnType<typeof getSto
     if (path === "/payments/verify") return "route-payment-verification";
     if (path === "/receipts") return "route-receipts";
     if (path === "/emails/reminders") return "route-payment-reminders";
+    if (path === "/payment-gateways") return "route-payment-gateways";
     if (path === "/reports") return "route-reports";
     if (path === "/emails/templates") return "route-email-templates";
     if (path === "/emails") return "route-email-logs";
@@ -130,9 +131,9 @@ export function Sidebar({ user: sessionUser }: { user?: ReturnType<typeof getSto
     if (path.startsWith("/engagements") || path.startsWith("/schools/counts")) return "subscriptions";
     if (path.startsWith("/schools")) return "customers";
     if (path.startsWith("/plans")) return query === "tab=SERVICE" ? "services" : "products";
-    if (path.startsWith("/invoices") || path.startsWith("/payments") || path.startsWith("/receipts") || path.startsWith("/emails/reminders")) return "billing-payments";
+    if (path.startsWith("/invoices") || path.startsWith("/payments") || path.startsWith("/receipts") || path.startsWith("/emails/reminders") || path.startsWith("/payment-gateways")) return "billing-payments";
     if (path.startsWith("/reports")) return "reports";
-    if (path.startsWith("/settings") || path.startsWith("/audit") || path.startsWith("/emails")) return "settings";
+    if (path.startsWith("/settings") || path.startsWith("/audit") || path.startsWith("/emails") || path.startsWith("/change-password") || path.startsWith("/staff")) return "settings";
     return null;
   };
 
@@ -151,6 +152,7 @@ export function Sidebar({ user: sessionUser }: { user?: ReturnType<typeof getSto
       items: section.items.filter((item) => {
         const pages = "children" in item ? item.children : [item];
         const parentKey = "children" in item ? groupPageKey(item.label) : null;
+        if (item.label === "Staff & Permissions" && user?.role === "STAFF") return false;
         if (parentKey && allowedPages.has(parentKey)) return true;
         return pages.some((page) => {
           const key = pageKeyForPath(page.href);
@@ -161,7 +163,7 @@ export function Sidebar({ user: sessionUser }: { user?: ReturnType<typeof getSto
         ? { ...item, children: item.children.filter((page) => {
           const key = pageKeyForPath(page.href) ?? "";
           const feature = featureKeyForHref(page.href);
-          return (allowedPages.has(key) || ((key === "products" || key === "services") && allowedPages.has("catalog"))) && (!allowedFeatures || !feature || allowedFeatures.has(feature));
+          return !(page.href === "/staff" && user?.role === "STAFF") && (allowedPages.has(key) || ((key === "products" || key === "services") && allowedPages.has("catalog"))) && (!allowedFeatures || !feature || allowedFeatures.has(feature));
         }) }
         : item),
     })).filter((section) => section.items.length > 0);

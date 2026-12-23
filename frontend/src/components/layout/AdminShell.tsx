@@ -25,7 +25,7 @@ function permissionKey(pathname: string, search = "") {
   if (pathname.startsWith("/plans")) return "catalog";
   if (pathname.startsWith("/invoices") || pathname.startsWith("/payments") || pathname.startsWith("/receipts") || pathname.startsWith("/emails/reminders")) return "billing-payments";
   if (pathname.startsWith("/reports")) return "reports";
-  if (pathname.startsWith("/settings") || pathname.startsWith("/audit") || pathname.startsWith("/emails")) return "settings";
+  if (pathname.startsWith("/settings") || pathname.startsWith("/audit") || pathname.startsWith("/emails") || pathname.startsWith("/staff")) return "settings";
   return null;
 }
 
@@ -41,6 +41,7 @@ function featureKey(pathname: string, search = "") {
   if (pathname === "/payments/verify") return "route-payment-verification";
   if (pathname === "/receipts") return "route-receipts";
   if (pathname === "/emails/reminders") return "route-payment-reminders";
+  if (pathname === "/payment-gateways") return "route-payment-gateways";
   if (pathname === "/reports") return "route-reports";
   if (pathname === "/emails/templates") return "route-email-templates";
   if (pathname === "/emails") return "route-email-logs";
@@ -114,6 +115,11 @@ export function AdminShell({ children }: { children: ReactNode }) {
     }
     setSessionUser(user);
     if (cancelled) return;
+    if (window.location.pathname.startsWith("/staff") && user.role !== "BUSINESS_OWNER" && user.role !== "SUPER_ADMIN") {
+      router.replace("/dashboard");
+      setReady(true);
+      return;
+    }
     if (user && user.role !== "SUPER_ADMIN") {
       const key = permissionKey(window.location.pathname, window.location.search);
       const allowed = new Set(user.pagePermissions ?? []);

@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { extname } from 'node:path';
 import {
   BadRequestException,
+  ForbiddenException,
   Body,
   Controller,
   Get,
@@ -29,6 +30,15 @@ export class SettingsController {
 
   @Patch()
   update(@Body() body: Partial<AppSettings>, @CurrentUser() user: AuthUser) {
+    // Business owners and Super Admins may edit sensitive configuration. Staff
+    // will use explicit permissions when staff roles are enabled.
+    if (user.role !== 'SUPER_ADMIN' && user.role !== 'BUSINESS_OWNER') {
+      const bankFields = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'bankName', 'bankBranch', 'upiVpa'];
+      const smtpFields = ['smtpHost', 'smtpPort', 'smtpUser', 'smtpPass', 'smtpFrom'];
+      const has = (fields: string[]) => fields.some((key) => Object.prototype.hasOwnProperty.call(body, key));
+      if (has(bankFields) && !user.featurePermissions?.includes('settings-bank-account')) throw new ForbiddenException('Bank account information permission is required.');
+      if (has(smtpFields) && !user.featurePermissions?.includes('settings-smtp')) throw new ForbiddenException('SMTP configuration permission is required.');
+    }
     return this.settings.update(body, user.id, user.tenantId);
   }
 
