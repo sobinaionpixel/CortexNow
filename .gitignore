@@ -7,3 +7,6 @@ dist/
 coverage/
 *.log
 .DS_Store
+
+# Local process ids written by the dev scripts
+*.pid
