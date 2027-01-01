@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
 import { MailService } from '../emails/mail.service.js';
@@ -7,9 +7,14 @@ import { SettingsService } from '../settings/settings.service.js';
 import { companyVars, greetingName, payNowUrl } from '../emails/template-vars.js';
 import { InvoicePdfService } from './invoice-pdf.service.js';
 import { optionalText } from '../common/validation.js';
+import { istToday } from '../common/dates.js';
 
 @Injectable()
 export class InvoicesService {
+  private readonly logger = new Logger(InvoicesService.name);
+
+  private overdueMarkedAt = 0;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
@@ -20,9 +25,11 @@ export class InvoicesService {
   ) {}
 
   async markOverdueInvoices() {
+    // Lists call this on every load; once a minute is enough (status changes only at midnight IST).
+    if (Date.now() - this.overdueMarkedAt < 60_000) return;
+    this.overdueMarkedAt = Date.now();
     // An invoice is overdue from the day after its due date, not on the date itself.
-    const now = new Date();
-    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    const today = istToday();
     await this.prisma.invoice.updateMany({
       where: {
         status: { in: ['ISSUED', 'PARTIALLY_PAID'] },
@@ -257,7 +264,11 @@ export class InvoicesService {
     };
     const templated = await this.templateDefinitions.render('INVOICE_ISSUED', vars);
 
-    const pdf = await this.invoicePdf.generate(id).catch(() => null);
+    const pdf = await this.invoicePdf.generate(id).catch((error: unknown) => {
+      // The email still goes, without the PDF; say so in the logs.
+      this.logger.warn(`PDF for ${id} could not be generated: ${error instanceof Error ? error.message : error}`);
+      return null;
+    });
 
     const emailLog = await this.mail.send({
       type: 'INVOICE',

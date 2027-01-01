@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException, Logger } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MailService } from '../emails/mail.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
@@ -10,6 +10,8 @@ import { calendarDate, optionalText, positiveMoney } from '../common/validation.
 
 @Injectable()
 export class ReceiptsService {
+  private readonly logger = new Logger(ReceiptsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly mail: MailService,
@@ -194,7 +196,11 @@ export class ReceiptsService {
     }
 
     const invoiceNumbers = receipt.items.map((i) => i.invoice.invoiceNumber).join(', ');
-    const pdf = await this.receiptPdf.generate(id).catch(() => null);
+    const pdf = await this.receiptPdf.generate(id).catch((error: unknown) => {
+      // The email still goes, without the PDF; say so in the logs.
+      this.logger.warn(`PDF for ${id} could not be generated: ${error instanceof Error ? error.message : error}`);
+      return null;
+    });
     const templated = await this.templateDefinitions.render('PAYMENT_RECEIPT', {
       contactName: greetingName(contact, receipt.tenant.name),
       customerName: receipt.tenant.name,

@@ -9,6 +9,7 @@ import {
   optionalText,
   positiveMoney,
 } from '../common/validation.js';
+import { istYearMonth } from '../common/dates.js';
 
 interface CountChangeInput {
   newCount: number;
@@ -33,8 +34,7 @@ interface CreateSubscriptionInput {
 }
 
 function currentBillingPeriod() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  return istYearMonth();
 }
 
 @Injectable()

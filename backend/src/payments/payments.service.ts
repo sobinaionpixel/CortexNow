@@ -6,6 +6,7 @@ import { AuditLogService } from '../common/audit-log.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { ReceiptsService } from './receipts.service.js';
 import { calendarDate, isUniqueViolation, optionalText, positiveMoney, round2 } from '../common/validation.js';
+import { istDateString, istYear } from '../common/dates.js';
 
 interface RecordPaymentInput {
   invoiceId: string;
@@ -114,7 +115,7 @@ export class PaymentsService {
     if (!transactionRef) throw new BadRequestException('A transaction reference is required.');
     const paymentDate = calendarDate(input.paymentDate, 'Payment date');
     // Compare calendar days in the same time zone used for Indian billing.
-    const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
+    const today = istDateString();
     if (paymentDate.toISOString().slice(0, 10) > today) {
       throw new BadRequestException('The payment date cannot be in the future.');
     }
@@ -285,7 +286,7 @@ export class PaymentsService {
 
         const appSettings = await this.settings.getRaw();
         const receiptPrefix = appSettings.receiptPrefix?.trim() || 'RCPT';
-        const receiptYear = new Date().getUTCFullYear();
+        const receiptYear = istYear();
         const seqValue = await this.sequences.next('RECEIPT', String(receiptYear), tx);
         const receiptNumber = `${receiptPrefix}-${receiptYear}-${String(seqValue).padStart(4, '0')}`;
 
@@ -395,7 +396,7 @@ export class PaymentsService {
 
     let payment = await this.prisma.payment.findFirst({ where: { transactionRef: input.gatewayPaymentId } });
     if (!payment) {
-      const today = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Asia/Kolkata' }).format(new Date());
+      const today = istDateString();
       try {
         payment = await this.prisma.payment.create({
           data: {

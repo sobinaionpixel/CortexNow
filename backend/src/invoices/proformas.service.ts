@@ -15,6 +15,7 @@ import {
   positiveMoney,
   round2,
 } from '../common/validation.js';
+import { istToday } from '../common/dates.js';
 
 interface GenerateProformaInput {
   tenantId?: string;
@@ -1062,7 +1063,8 @@ export class ProformasService {
     if (!plan) throw new BadRequestException('The catalog item for this proforma no longer exists.');
 
     const tenant = proforma.tenant;
-    const issueDate = new Date();
+    // Today in India, so an invoice issued after midnight IST carries that date and month.
+    const issueDate = istToday();
     const dueDate = new Date(issueDate);
     const terms = proforma.items.flatMap(item => item.engagement ? [item.engagement.dueDays] : []);
     dueDate.setUTCDate(dueDate.getUTCDate() + (terms.length ? Math.min(...terms) : proforma.engagement?.dueDays ?? 30));
@@ -1161,10 +1163,10 @@ export class ProformasService {
           },
           placeOfSupply,
           sacCode: terms.length > 1 ? null : plan.sacCode,
-          taxReviewedAt: issueDate,
+          taxReviewedAt: new Date(),
           taxReviewNote,
           issuedById: adminId,
-          issuedAt: issueDate,
+          issuedAt: new Date(),
         },
       });
 

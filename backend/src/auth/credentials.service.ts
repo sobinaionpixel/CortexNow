@@ -55,6 +55,8 @@ function alwaysOnFor(role: string) {
 
 @Injectable()
 export class CredentialsService {
+  private catalogueSaved = false;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly passwordHasher: PasswordHasher,
@@ -152,7 +154,8 @@ export class CredentialsService {
     const pageCatalog = [
       ['dashboard', 'Dashboard', '/dashboard', 'Overview'], ['customers', 'Customers', '/customers', 'Customer Management'], ['catalog', 'Catalog', '/catalog', 'Product Catalog'], ['subscriptions', 'Subscriptions', '/subscriptions', 'Subscription Management'], ['billing-payments', 'Billing & Payments', '/billing-payments', 'Billing & Payments'], ['reports', 'Reports & Analytics', '/reports', 'Insights'], ['settings', 'Administration', '/settings', 'Administration'],
     ];
-    for (const [key, name, route, section] of pageCatalog) await this.prisma.page.upsert({ where: { key }, create: { key, name, route, section }, update: { name, route, section } });
+    // The catalogue is fixed in code: write it once per server start, not on every read.
+    if (!this.catalogueSaved) for (const [key, name, route, section] of pageCatalog) await this.prisma.page.upsert({ where: { key }, create: { key, name, route, section }, update: { name, route, section } });
     const featureCatalog = [
       ['route-all-customers', 'All Customers'], ['route-industry-segments', 'Industry Segments'],
       ['route-products', 'Products'], ['route-services', 'Services'],
@@ -183,7 +186,10 @@ export class CredentialsService {
       ['email-logs-view', 'Email Logs · View'], ['audit-logs-view', 'Audit Logs · View'], ['audit-logs-export', 'Audit Logs · Export'], ['audit-logs-download', 'Audit Logs · Download'],
       ['settings-view', 'Settings · View'], ['settings-edit', 'Settings · Edit'], ['settings-change-status', 'Settings · Change status'],
     ]; */
-    for (const [key, name] of featureCatalog) await this.prisma.feature.upsert({ where: { key }, create: { key, name }, update: { name } });
+    if (!this.catalogueSaved) {
+      for (const [key, name] of featureCatalog) await this.prisma.feature.upsert({ where: { key }, create: { key, name }, update: { name } });
+      this.catalogueSaved = true;
+    }
     const pageKeys = new Set(pageCatalog.map(([key]) => key));
     const featureKeys = new Set(featureCatalog.map(([key]) => key));
     const [pages, features] = await Promise.all([

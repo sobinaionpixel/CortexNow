@@ -2,6 +2,8 @@ import { Injectable, Logger, type OnModuleDestroy, type OnModuleInit } from '@ne
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { EmailLogsService } from './email-logs.service.js';
+import { istToday } from '../common/dates.js';
+import { backgroundJobsEnabled } from '../common/urls.js';
 
 const CHECK_EVERY_MS = 60 * 60_000;
 const FIRST_CHECK_AFTER_MS = 60_000;
@@ -14,7 +16,7 @@ export type ReminderKind = 'BEFORE_DUE' | 'AFTER_DUE';
 
 /** Days from today to the due date: 3 means due in 3 days, -2 means 2 days overdue. Calendar days, ignoring time of day. */
 export function daysUntilDue(dueDate: Date, now: Date): number {
-  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const today = istToday(now).getTime();
   const due = Date.UTC(dueDate.getUTCFullYear(), dueDate.getUTCMonth(), dueDate.getUTCDate());
   return Math.round((due - today) / DAY_MS);
 }
@@ -44,7 +46,7 @@ export class ReminderScheduleService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (!backgroundJobsEnabled()) return;
     const first = setTimeout(() => void this.run(), FIRST_CHECK_AFTER_MS);
     const every = setInterval(() => void this.run(), CHECK_EVERY_MS);
     first.unref();
