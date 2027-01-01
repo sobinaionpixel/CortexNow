@@ -27,3 +27,12 @@ export function publicUploadUrl(stored: string): string {
 export function uploadsRoot(): string {
   return resolve(process.env.UPLOADS_DIR?.trim() || join(process.cwd(), 'uploads'));
 }
+
+/**
+ * Whether this server runs the background jobs (gateway payment sweep, payment
+ * reminders). Run them on exactly one instance: set BACKGROUND_JOBS=off on the
+ * others. On by default.
+ */
+export function backgroundJobsEnabled(): boolean {
+  return process.env.NODE_ENV !== 'test' && !/^(off|false|0|no)$/i.test(process.env.BACKGROUND_JOBS?.trim() ?? '');
+}

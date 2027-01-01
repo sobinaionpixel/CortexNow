@@ -8,6 +8,7 @@ import { PaymentGatewaysService } from './payment-gateways.service.js';
 import { getAdapter } from './gateway-registry.js';
 import { backendPublicUrl, frontendUrl } from './urls.js';
 import type { CheckoutState, CreateCheckoutInput } from './gateway-adapter.js';
+import { backgroundJobsEnabled } from '../common/urls.js';
 
 const PAYABLE_STATUSES = new Set(['ISSUED', 'PARTIALLY_PAID', 'OVERDUE']);
 
@@ -65,7 +66,7 @@ export class GatewayCheckoutService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
-    if (process.env.NODE_ENV === 'test') return;
+    if (!backgroundJobsEnabled()) return;
     this.sweepTimer = setInterval(() => void this.sweepOpenCheckouts(), SWEEP_EVERY_MS);
     this.sweepTimer.unref();
   }

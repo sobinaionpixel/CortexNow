@@ -6,6 +6,7 @@ import { SettingsService } from '../settings/settings.service.js';
 import { listTemplateTypes, renderEmailTemplate } from './email-templates.js';
 import { EmailTemplateDefinitionsService } from './email-templates.service.js';
 import { companyVars, greetingName, payNowUrl } from './template-vars.js';
+import { istDateString, istToday } from '../common/dates.js';
 
 @Injectable()
 export class EmailLogsService {
@@ -93,8 +94,7 @@ export class EmailLogsService {
 
   async listOverdueForReminders() {
     // Ensure invoices past their due date are marked OVERDUE before querying.
-    const now = new Date();
-    const today = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()));
+    const today = istToday();
     await this.prisma.invoice.updateMany({
       where: {
         status: { in: ['ISSUED', 'PARTIALLY_PAID'] },
@@ -139,7 +139,7 @@ export class EmailLogsService {
     const contact = invoice.tenant?.contacts.find((c) => c.receivesInvoices) ?? invoice.tenant?.contacts[0] ?? null;
     if (!contact?.email) throw new Error('This school has no contact email on file.');
 
-    const today = new Date().toISOString().slice(0, 10);
+    const today = istDateString();
     const reminderVars = {
       contactName: greetingName(contact, invoice.tenant?.name ?? '-'),
       invoiceNumber: invoice.invoiceNumber ?? '-',

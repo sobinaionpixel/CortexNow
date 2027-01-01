@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { InvoicesService } from '../invoices/invoices.service.js';
 import type { AuthUser } from '../auth/credentials.service.js';
+import { istYearMonth } from '../common/dates.js';
 
 @Injectable()
 export class DashboardService {
@@ -90,8 +91,7 @@ export class DashboardService {
       select: { billingPeriod: true },
     });
     if (latest) return latest.billingPeriod;
-    const now = new Date();
-    return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+    return istYearMonth();
   }
 
   private async getTrend() {
