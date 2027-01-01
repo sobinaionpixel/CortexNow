@@ -399,6 +399,7 @@ function ProformaDetail({ id }: { id: string }) {
               rows={proforma.items}
               rowKey={(row) => row.id}
               empty="No items."
+              pagination={false}
               columns={[
                 { label: "Description", render: (r) => r.description },
                 { label: "Qty", render: (r) => r.quantity, align: "right" },

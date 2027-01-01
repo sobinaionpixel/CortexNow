@@ -14,7 +14,6 @@ const MENU_PAGES = new Set([
     section.items.flatMap((item) => ("children" in item ? item.children : [item]).map((page) => page.href.split("?")[0])),
   ),
   "/invoices/final",
-  "/invoices/proforma/new",
 ]);
 const NOT_A_PAGE_TO_RETURN_TO = new Set(["/", "/login"]);
 

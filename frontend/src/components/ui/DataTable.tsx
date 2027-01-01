@@ -280,6 +280,7 @@ export function DataTable<T>({
   pageSize = PAGE_SIZE,
   dateFilter = true,
   searchable = true,
+  pagination = true,
   filter: externalFilter,
   onRowClick,
 }: {
@@ -292,6 +293,8 @@ export function DataTable<T>({
   dateFilter?: boolean;
   /** Turn off on summary tables that should not offer a search box. */
   searchable?: boolean;
+  /** Turn off to hide the "Showing x–y of z" / Previous / Next footer. */
+  pagination?: boolean;
   /** When provided the internal toolbar is hidden; use DataTableToolbar outside instead. */
   filter?: DataTableFilter;
   onRowClick?: (row: T) => void;
@@ -529,7 +532,7 @@ export function DataTable<T>({
         </div>
       )}
 
-      {!controlled && hasControls && matches.length > 0 && (
+      {!controlled && pagination && hasControls && matches.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center justify-between gap-2 print:hidden">
           <p className="text-xs text-zinc-500">
             Showing {first + 1}–{last} of {matches.length}

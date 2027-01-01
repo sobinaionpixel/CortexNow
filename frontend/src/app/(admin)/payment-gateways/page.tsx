@@ -106,7 +106,7 @@ const ATTEMPT_LABELS: Record<string, string> = {
 };
 
 const INPUT =
-  "w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-indigo-400 focus:outline-none disabled:bg-zinc-100";
+  "w-full rounded-lg border border-zinc-200 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-500 focus:outline-none disabled:bg-zinc-100";
 const BTN =
   "inline-flex items-center gap-1.5 rounded-lg border border-zinc-300 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 disabled:opacity-50";
 
@@ -241,7 +241,7 @@ export default function PaymentGatewaysPage() {
         <button
           type="button"
           onClick={() => setForm({ ...EMPTY_FORM })}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800"
         >
           <Plus className="h-4 w-4" /> Add gateway
         </button>
@@ -411,7 +411,7 @@ export default function PaymentGatewaysPage() {
                   href={provider.dashboardUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-indigo-600 hover:underline"
+                  className="text-zinc-700 hover:underline"
                 >
                   {provider.label} dashboard
                 </a>
@@ -423,7 +423,7 @@ export default function PaymentGatewaysPage() {
                 type="button"
                 onClick={save}
                 disabled={busy === "save"}
-                className="rounded-lg bg-indigo-600 px-4 py-2 text-sm font-medium text-white hover:bg-indigo-700 disabled:opacity-50"
+                className="rounded-lg bg-zinc-900 px-4 py-2 text-sm font-medium text-white hover:bg-zinc-800 disabled:opacity-50"
               >
                 {busy === "save" ? "Saving…" : "Save"}
               </button>
@@ -465,7 +465,7 @@ export default function PaymentGatewaysPage() {
               </div>
               <div className="flex gap-1.5">
                 <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${g.mode === "LIVE" ? "bg-indigo-50 text-indigo-700" : "bg-amber-50 text-amber-700"}`}
+                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${g.mode === "LIVE" ? "bg-zinc-100 text-zinc-700" : "bg-amber-50 text-amber-700"}`}
                 >
                   {g.mode === "LIVE" ? "Live" : "Test"}
                 </span>
@@ -688,7 +688,7 @@ export default function PaymentGatewaysPage() {
                           "Checked with the gateway.",
                         )
                       }
-                      className="inline-flex items-center gap-1 text-xs font-medium text-indigo-600 hover:underline"
+                      className="inline-flex items-center gap-1 text-xs font-medium text-zinc-700 hover:underline"
                     >
                       <RefreshCw className="h-3 w-3" /> Re-check
                     </button>
