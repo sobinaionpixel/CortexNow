@@ -15,6 +15,7 @@ import {
   positiveMoney,
   round2,
 } from '../common/validation.js';
+import { MAX_INVOICE_NUMBER, MAX_INVOICE_PREFIX } from '../common/document-numbers.js';
 
 interface GenerateProformaInput {
   tenantId?: string;
@@ -1115,6 +1116,11 @@ export class ProformasService {
       const yr = issueDate.getUTCFullYear();
       const mo = String(issueDate.getUTCMonth() + 1).padStart(2, '0');
       const invoiceNumber = `${prefix}-${yr}-${mo}-${String(seqValue).padStart(4, '0')}`;
+      if (invoiceNumber.length > MAX_INVOICE_NUMBER) {
+        throw new BadRequestException(
+          `The invoice number ${invoiceNumber} is longer than ${MAX_INVOICE_NUMBER} characters. Shorten the invoice prefix in Application Settings to ${MAX_INVOICE_PREFIX} characters or fewer.`,
+        );
+      }
 
       const invoice = await tx.invoice.create({
         data: {

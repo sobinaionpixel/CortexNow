@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 
 interface ReportFilters {
@@ -11,6 +11,9 @@ function dateRange(filters: ReportFilters) {
   const where: { gte?: Date; lte?: Date } = {};
   if (filters.from) where.gte = new Date(filters.from);
   if (filters.to) where.lte = new Date(`${filters.to}T23:59:59.999Z`);
+  if (Object.values(where).some((d) => Number.isNaN(d.getTime()))) {
+    throw new BadRequestException('Enter report dates as YYYY-MM-DD.');
+  }
   return Object.keys(where).length ? where : undefined;
 }
 

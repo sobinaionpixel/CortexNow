@@ -31,6 +31,7 @@ interface SchoolInput {
   contacts: ContactInput[];
 }
 
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_STATUSES: TenantStatus[] = ['ACTIVE', 'SUSPENDED', 'CLOSED'];
 
 function blank(value?: string | null) {
@@ -447,6 +448,9 @@ export class TenantsService {
     for (const contact of input.contacts) {
       if (!contact.name?.trim() || !contact.email?.trim()) {
         throw new BadRequestException('Each contact needs a name and email.');
+      }
+      if (!EMAIL_PATTERN.test(contact.email.trim())) {
+        throw new BadRequestException(`"${contact.email.trim()}" is not a valid email address.`);
       }
     }
     if (input.pan?.trim() && input.pan.trim().length > 10) {

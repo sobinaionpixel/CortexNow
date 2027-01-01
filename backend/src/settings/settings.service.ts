@@ -1,8 +1,14 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
+import { MAX_INVOICE_PREFIX, MAX_RECEIPT_PREFIX } from '../common/document-numbers.js';
 
 const SETTINGS_KEY = 'app_settings';
+
+const PREFIX_LIMITS = [
+  ['invoicePrefix', 'Invoice prefix', MAX_INVOICE_PREFIX],
+  ['receiptPrefix', 'Receipt prefix', MAX_RECEIPT_PREFIX],
+] as const;
 
 export interface AppSettings {
   companyName: string;
@@ -101,6 +107,15 @@ export class SettingsService {
   async update(input: Partial<AppSettings>, adminId: string, tenantId?: string | null) {
     const beforeRaw = await this.getRaw();
     const beforeSafe = await this.get();
+
+    // Only a changed prefix is checked: the Settings page sends every field, and an
+    // older saved value must not block saving the rest.
+    for (const [key, label, max] of PREFIX_LIMITS) {
+      const value = input[key];
+      if (value !== undefined && value !== beforeRaw[key] && String(value).trim().length > max) {
+        throw new BadRequestException(`${label} can be at most ${max} characters.`);
+      }
+    }
 
     const next = { ...beforeRaw, ...input };
     if (!input.smtpPass) next.smtpPass = beforeRaw.smtpPass;
