@@ -28,6 +28,7 @@ const ROUTES: [string, string][] = [
   ['POST', '/email-template-definitions/:id/preview'],
   ['GET', '/email-templates'],
   ['GET', '/email-templates/:type/preview'],
+  ['GET', '/health'],
   ['GET', '/engagements'],
   ['POST', '/engagements'],
   ['GET', '/engagements/:id'],
