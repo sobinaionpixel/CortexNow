@@ -26,7 +26,14 @@ SET pe.plan_id = bo.plan_id,
 ALTER TABLE product_engagements
   ADD CONSTRAINT fk_pe_plan FOREIGN KEY (plan_id) REFERENCES billing_plans(id);
 
--- Step 4: Remove pricing columns from billing_plans
+-- Step 4: Remove pricing columns from billing_plans.
+-- The CHECK constraints from 20261212121714_add_check_constraints reference
+-- default_rate, due_days and gst_rate; MySQL refuses the drop (error 3959)
+-- until they are removed.
+ALTER TABLE billing_plans
+  DROP CHECK chk_plans_amounts,
+  DROP CHECK chk_plans_gst;
+
 ALTER TABLE billing_plans
   DROP COLUMN pricing_basis,
   DROP COLUMN unit_description,

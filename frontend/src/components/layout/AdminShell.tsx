@@ -25,7 +25,7 @@ function permissionKey(pathname: string, search = "") {
   if (pathname.startsWith("/plans")) return "catalog";
   if (pathname.startsWith("/invoices") || pathname.startsWith("/payments") || pathname.startsWith("/receipts") || pathname.startsWith("/emails/reminders")) return "billing-payments";
   if (pathname.startsWith("/reports")) return "reports";
-  if (pathname.startsWith("/settings") || pathname.startsWith("/audit") || pathname.startsWith("/emails") || pathname.startsWith("/staff")) return "settings";
+  if (pathname.startsWith("/settings") || pathname.startsWith("/audit") || pathname.startsWith("/emails") || pathname.startsWith("/staff") || pathname.startsWith("/change-password")) return "settings";
   return null;
 }
 
@@ -123,7 +123,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
     if (user && user.role !== "SUPER_ADMIN") {
       const key = permissionKey(window.location.pathname, window.location.search);
       const allowed = new Set(user.pagePermissions ?? []);
-      const pageAllowed = !key || allowed.has(key);
+      const feature = featureKey(window.location.pathname, window.location.search);
+      const pageAllowed = (!key || allowed.has(key)) && (!feature || (user.featurePermissions ?? []).includes(feature));
       if (!pageAllowed) {
         const fallback = [
           ["dashboard", "/dashboard"],
@@ -135,7 +136,8 @@ export function AdminShell({ children }: { children: ReactNode }) {
           ["settings", "/settings"],
         ].find(([permission]) => allowed.has(permission));
         setDenied(true);
-        router.replace(fallback?.[1] ?? "/403");
+        // Page on but feature off: the page's own fallback would land here again.
+        router.replace(key && allowed.has(key) ? "/dashboard" : (fallback?.[1] ?? "/403"));
         setReady(true);
         return;
       }

@@ -4,6 +4,12 @@ import type { AuthUser } from '../auth/credentials.service.js';
 import { TenantsService } from './tenants.service.js';
 import { CredentialsService } from '../auth/credentials.service.js';
 
+const STAFF_PAGE_KEYS = new Set(['settings']);
+const STAFF_FEATURE_KEYS = new Set([
+  'route-email-templates', 'route-email-logs', 'route-audit-logs', 'route-settings', 'route-change-password',
+  'settings-invoice-pdf', 'settings-receipt-pdf', 'settings-numbering', 'settings-bank-account', 'settings-smtp', 'settings-reminders', 'route-payment-gateways',
+]);
+
 @Controller('schools')
 export class TenantsController {
   constructor(private readonly tenants: TenantsService, private readonly credentials: CredentialsService) {}
@@ -15,18 +21,23 @@ export class TenantsController {
   }
 
   @Post('staff')
-  async registerStaff(@Body() body: { name?: string; email?: string }, @CurrentUser() user: AuthUser) {
+  async registerStaff(@Body() body: { name?: string; email?: string; password?: string }, @CurrentUser() user: AuthUser) {
     if (user.role !== 'BUSINESS_OWNER' || !user.clientTenantId) throw new ForbiddenException('Only the Business Owner can manage staff.');
-    if (!body.name || !body.email) throw new BadRequestException('Name and email are required.');
-    return this.credentials.registerClientAdmin({ name: body.name, email: body.email, clientTenantId: user.clientTenantId, role: 'STAFF' });
+    if (!body.name || !body.email || !body.password) throw new BadRequestException('Name, email and password are required.');
+    if (body.password.length < 8) throw new BadRequestException('Password must be at least 8 characters.');
+    return this.credentials.registerClientAdmin({ name: body.name, email: body.email, password: body.password, clientTenantId: user.clientTenantId, role: 'STAFF' });
   }
 
   @Patch('staff/:staffId/permissions')
-  async updateStaffPermissions(@Param('staffId') staffId: string, @Body() body: { features?: { featureId: string; enabled: boolean }[] }, @CurrentUser() user: AuthUser) {
+  async updateStaffPermissions(@Param('staffId') staffId: string, @Body() body: { pages?: { pageId: string; canView: boolean }[]; features?: { featureId: string; enabled: boolean }[] }, @CurrentUser() user: AuthUser) {
     if (user.role !== 'BUSINESS_OWNER' || !user.clientTenantId) throw new ForbiddenException('Only the Business Owner can manage staff.');
     const staff = await this.credentials.findClientAdmin(staffId);
     if (!staff || staff.clientTenantId !== user.clientTenantId || staff.role !== 'STAFF') throw new BadRequestException('Staff member not found.');
-    return this.credentials.saveAdminPermissions(staffId, [], body.features ?? []);
+    // Only what the Staff & Permissions page offers: the Administration page and the features below.
+    const catalogue = await this.credentials.getAdminPermissions(staffId);
+    const pageIds = new Set(catalogue.pages.filter((p) => STAFF_PAGE_KEYS.has(p.key)).map((p) => p.id));
+    const featureIds = new Set(catalogue.features.filter((f) => STAFF_FEATURE_KEYS.has(f.key)).map((f) => f.id));
+    return this.credentials.saveAdminPermissions(staffId, (body.pages ?? []).filter((p) => pageIds.has(p.pageId)), (body.features ?? []).filter((f) => featureIds.has(f.featureId)));
   }
 
   @Post('staff/:staffId/password-reset')

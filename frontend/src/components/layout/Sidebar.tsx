@@ -152,7 +152,7 @@ export function Sidebar({ user: sessionUser }: { user?: ReturnType<typeof getSto
       items: section.items.filter((item) => {
         const pages = "children" in item ? item.children : [item];
         const parentKey = "children" in item ? groupPageKey(item.label) : null;
-        if (item.label === "Staff & Permissions" && user?.role === "STAFF") return false;
+        if (item.label === "User Permissions" && user?.role === "STAFF") return false;
         if (parentKey && allowedPages.has(parentKey)) return true;
         return pages.some((page) => {
           const key = pageKeyForPath(page.href);
@@ -166,7 +166,8 @@ export function Sidebar({ user: sessionUser }: { user?: ReturnType<typeof getSto
           return !(page.href === "/staff" && user?.role === "STAFF") && (allowedPages.has(key) || ((key === "products" || key === "services") && allowedPages.has("catalog"))) && (!allowedFeatures || !feature || allowedFeatures.has(feature));
         }) }
         : item),
-    })).filter((section) => section.items.length > 0);
+    })).map((section) => ({ ...section, items: section.items.filter((item) => !("children" in item) || item.children.length > 0) }))
+      .filter((section) => section.items.length > 0);
   }, [user?.role, user?.pagePermissions, user?.featurePermissions]);
 
   return (

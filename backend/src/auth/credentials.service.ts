@@ -32,6 +32,23 @@ const ALWAYS_ON_FEATURES = new Set([
   'route-audit-logs', 'route-settings', 'route-change-password',
 ]);
 
+// The Business Owner chooses, per staff member, whether they see the
+// Administration page and each feature inside it. Staff get none of these
+// until the Business Owner turns them on.
+const STAFF_PAGES = new Set(['settings']);
+const STAFF_ADMIN_FEATURES = new Set([
+  'route-email-templates', 'route-email-logs', 'route-audit-logs', 'route-settings', 'route-change-password',
+]);
+// Sections of the Settings page.
+const SETTINGS_SECTIONS = ['settings-invoice-pdf', 'settings-receipt-pdf', 'settings-numbering', 'settings-bank-account', 'settings-smtp', 'settings-reminders'];
+function alwaysOnFor(role: string) {
+  if (role !== 'STAFF') return { pages: ALWAYS_ON_PAGES, features: ALWAYS_ON_FEATURES };
+  return {
+    pages: new Set([...ALWAYS_ON_PAGES].filter((k) => !STAFF_PAGES.has(k))),
+    features: new Set([...ALWAYS_ON_FEATURES].filter((k) => !STAFF_ADMIN_FEATURES.has(k))),
+  };
+}
+
 @Injectable()
 export class CredentialsService {
   constructor(
@@ -85,7 +102,15 @@ export class CredentialsService {
       this.prisma.adminPagePermission.findMany({ where: { adminUserId: user.id, canView: true }, select: { page: { select: { key: true } } } }),
       this.prisma.adminFeaturePermission.findMany({ where: { adminUserId: user.id, enabled: true }, select: { feature: { select: { key: true } } } }),
     ]);
-    return { id: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenantId ?? null, clientTenantId: user.clientTenantId ?? null, pagePermissions: [...new Set([...pages.map((p) => p.page.key), ...ALWAYS_ON_PAGES])], featurePermissions: [...new Set([...features.map((f) => f.feature.key), ...ALWAYS_ON_FEATURES])] };
+    const grantedPages = new Set([...pages.map((p) => p.page.key), ...alwaysOnFor(user.role).pages]);
+    const grantedFeatures = new Set([...features.map((f) => f.feature.key), ...alwaysOnFor(user.role).features]);
+    if (user.role === 'STAFF') {
+      // A feature needs its page: Administration features need the Administration
+      // page, and the Bank Account and SMTP sections need the Settings page.
+      if (!grantedPages.has('settings')) for (const k of [...STAFF_ADMIN_FEATURES, ...SETTINGS_SECTIONS]) grantedFeatures.delete(k);
+      if (!grantedFeatures.has('route-settings')) for (const k of SETTINGS_SECTIONS) grantedFeatures.delete(k);
+    }
+    return { id: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenantId ?? null, clientTenantId: user.clientTenantId ?? null, pagePermissions: [...grantedPages], featurePermissions: [...grantedFeatures] };
   }
 
   async registerClientAdmin(input: { email: string; name: string; password?: string; clientTenantId: string; roleTemplateId?: string; role?: 'BUSINESS_OWNER' | 'STAFF' }) {
@@ -94,14 +119,6 @@ export class CredentialsService {
     if (exists) throw new ConflictException('An account with this email already exists.');
     const initialPassword = input.password ?? randomBytes(32).toString('hex');
     const created = await this.prisma.adminUser.create({ data: { email, name: input.name.trim(), passwordHash: await this.passwordHasher.hash(initialPassword), role: input.role ?? 'BUSINESS_OWNER', clientTenant: { connect: { id: input.clientTenantId } }, ...(input.roleTemplateId && /^[0-9a-f-]{36}$/i.test(input.roleTemplateId) ? { roleTemplate: { connect: { id: input.roleTemplateId } } } : {}) } });
-    if (input.role === 'STAFF') {
-      const raw = randomBytes(32).toString('hex');
-      const tokenHash = createHash('sha256').update(raw).digest('hex');
-      await this.prisma.passwordResetToken.create({ data: { adminUserId: created.id, tokenHash, expiresAt: new Date(Date.now() + 30 * 60_000) } });
-      const url = (process.env.FRONTEND_URL ?? 'http://localhost:3001') + '/reset-password?token=' + raw;
-      const template = await this.emailTemplates.render('ADMIN_WELCOME', { companyName: 'CortexNow', adminName: created.name, resetUrl: url });
-      await this.mail.send({ type: 'OTHER', toEmail: email, subject: template?.subject ?? 'Welcome to CortexNow - set your password', body: template?.body ?? ('Hello ' + created.name + ',\n\nYour CortexNow staff account has been created. Set your password using this link:\n' + url + '\n\nThis link expires in 30 minutes.') }).catch(() => undefined);
-    }
     return created;
   }
 
@@ -128,7 +145,8 @@ export class CredentialsService {
       ['route-all-subscribers', 'All Subscribers'], ['route-user-counts', 'User Counts'], ['route-count-approvals', 'Count Approvals'],
       ['route-invoices', 'Invoices'], ['route-payments', 'Payments'], ['route-payment-verification', 'Payment Verification'], ['route-receipts', 'Receipts'], ['route-payment-reminders', 'Payment Reminders'], ['route-payment-gateways', 'Payment Gateways'],
       ['route-reports', 'Reports & Analytics'], ['route-email-templates', 'Email Templates'], ['route-email-logs', 'Email Logs'], ['route-audit-logs', 'Audit Logs'], ['route-settings', 'Settings'], ['route-change-password', 'Change Password'],
-      ['settings-bank-account', 'Bank Account Information'], ['settings-smtp', 'SMTP / Email Configuration'],
+      ['settings-invoice-pdf', 'Invoice PDF Details'], ['settings-receipt-pdf', 'Receipt PDF Details'], ['settings-numbering', 'Invoice & Receipt Numbering'],
+      ['settings-bank-account', 'Bank Account Information'], ['settings-smtp', 'SMTP / Email Configuration'], ['settings-reminders', 'Reminder Schedule'],
     ];
     /* Action-level keys are intentionally no longer exposed in the Developer
        Admin UI; route permissions are the single tenant feature contract. */
@@ -162,11 +180,13 @@ export class CredentialsService {
       this.prisma.adminPagePermission.findMany({ where: { adminUserId: adminId } }),
       this.prisma.adminFeaturePermission.findMany({ where: { adminUserId: adminId } }),
     ]);
+    const admin = await this.prisma.adminUser.findUnique({ where: { id: adminId }, select: { role: true } });
+    const alwaysOn = alwaysOnFor(admin?.role ?? '');
     const pageMap = new Map(pagePermissions.map((p) => [p.pageId, p.canView]));
     const featureMap = new Map(featurePermissions.map((p) => [p.featureId, p.enabled]));
     return {
-      pages: pages.map((p) => ({ ...p, canView: ALWAYS_ON_PAGES.has(p.key) || (pageMap.get(p.id) ?? false) })),
-      features: features.map((f) => ({ ...f, enabled: ALWAYS_ON_FEATURES.has(f.key) || (featureMap.get(f.id) ?? false) })),
+      pages: pages.map((p) => ({ ...p, canView: alwaysOn.pages.has(p.key) || (pageMap.get(p.id) ?? false) })),
+      features: features.map((f) => ({ ...f, enabled: alwaysOn.features.has(f.key) || (featureMap.get(f.id) ?? false) })),
     };
   }
 
@@ -177,9 +197,11 @@ export class CredentialsService {
     ]);
     const pageKeys = new Map(pageRows.map((p) => [p.id, p.key]));
     const featureKeys = new Map(featureRows.map((f) => [f.id, f.key]));
+    const admin = await this.prisma.adminUser.findUnique({ where: { id: adminId }, select: { role: true } });
+    const alwaysOn = alwaysOnFor(admin?.role ?? '');
     await this.prisma.$transaction([
-      ...pages.map((p) => this.prisma.adminPagePermission.upsert({ where: { adminUserId_pageId: { adminUserId: adminId, pageId: p.pageId } }, create: { adminUserId: adminId, pageId: p.pageId, canView: ALWAYS_ON_PAGES.has(pageKeys.get(p.pageId) ?? '') || p.canView }, update: { canView: ALWAYS_ON_PAGES.has(pageKeys.get(p.pageId) ?? '') || p.canView } })),
-      ...features.map((f) => this.prisma.adminFeaturePermission.upsert({ where: { adminUserId_featureId: { adminUserId: adminId, featureId: f.featureId } }, create: { adminUserId: adminId, featureId: f.featureId, enabled: ALWAYS_ON_FEATURES.has(featureKeys.get(f.featureId) ?? '') || f.enabled }, update: { enabled: ALWAYS_ON_FEATURES.has(featureKeys.get(f.featureId) ?? '') || f.enabled } })),
+      ...pages.map((p) => this.prisma.adminPagePermission.upsert({ where: { adminUserId_pageId: { adminUserId: adminId, pageId: p.pageId } }, create: { adminUserId: adminId, pageId: p.pageId, canView: alwaysOn.pages.has(pageKeys.get(p.pageId) ?? '') || p.canView }, update: { canView: alwaysOn.pages.has(pageKeys.get(p.pageId) ?? '') || p.canView } })),
+      ...features.map((f) => this.prisma.adminFeaturePermission.upsert({ where: { adminUserId_featureId: { adminUserId: adminId, featureId: f.featureId } }, create: { adminUserId: adminId, featureId: f.featureId, enabled: alwaysOn.features.has(featureKeys.get(f.featureId) ?? '') || f.enabled }, update: { enabled: alwaysOn.features.has(featureKeys.get(f.featureId) ?? '') || f.enabled } })),
     ]);
     return this.getAdminPermissions(adminId);
   }
