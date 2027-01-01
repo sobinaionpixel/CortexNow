@@ -19,6 +19,16 @@ import { SettingsService, type AppSettings } from './settings.service.js';
 
 const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp']);
 
+// The fields of each Settings section a staff member can be given.
+const STAFF_SECTION_FIELDS: Record<string, (keyof AppSettings)[]> = {
+  'settings-invoice-pdf': ['invoiceRemarks', 'invoiceTerms', 'invoiceDeclaration', 'authorisedSignatory', 'signatureUrl'],
+  'settings-receipt-pdf': ['receiptTerms', 'receiptDeclaration'],
+  'settings-numbering': ['invoicePrefix', 'receiptPrefix'],
+  'settings-bank-account': ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'bankName', 'bankBranch', 'upiVpa', 'qrCodeUrl'],
+  'settings-smtp': ['smtpHost', 'smtpPort', 'smtpUser', 'smtpPass', 'smtpFrom'],
+  'settings-reminders': ['reminderDaysBeforeDue', 'reminderDaysAfterDue'],
+};
+
 @Controller('settings')
 export class SettingsController {
   constructor(private readonly settings: SettingsService) {}
@@ -30,14 +40,17 @@ export class SettingsController {
 
   @Patch()
   update(@Body() body: Partial<AppSettings>, @CurrentUser() user: AuthUser) {
-    // Business owners and Super Admins may edit sensitive configuration. Staff
-    // will use explicit permissions when staff roles are enabled.
+    // Business owners and Super Admins edit everything. Staff change only the
+    // sections their Business Owner gave them; the page sends every field, so
+    // the rest are dropped rather than refused. Company information and
+    // User access & security are never staff sections.
     if (user.role !== 'SUPER_ADMIN' && user.role !== 'BUSINESS_OWNER') {
-      const bankFields = ['bankAccountName', 'bankAccountNumber', 'bankIfsc', 'bankName', 'bankBranch', 'upiVpa'];
-      const smtpFields = ['smtpHost', 'smtpPort', 'smtpUser', 'smtpPass', 'smtpFrom'];
-      const has = (fields: string[]) => fields.some((key) => Object.prototype.hasOwnProperty.call(body, key));
-      if (has(bankFields) && !user.featurePermissions?.includes('settings-bank-account')) throw new ForbiddenException('Bank account information permission is required.');
-      if (has(smtpFields) && !user.featurePermissions?.includes('settings-smtp')) throw new ForbiddenException('SMTP configuration permission is required.');
+      const granted = new Set(user.featurePermissions ?? []);
+      if (!granted.has('route-settings')) throw new ForbiddenException('You do not have permission to change settings.');
+      const allowed = new Set<string>(Object.entries(STAFF_SECTION_FIELDS).filter(([feature]) => granted.has(feature)).flatMap(([, fields]) => fields));
+      const permitted = Object.fromEntries(Object.entries(body).filter(([key]) => allowed.has(key))) as Partial<AppSettings>;
+      if (Object.keys(permitted).length === 0) throw new ForbiddenException('You do not have permission to change these settings.');
+      return this.settings.update(permitted, user.id, user.tenantId);
     }
     return this.settings.update(body, user.id, user.tenantId);
   }
@@ -61,6 +74,7 @@ export class SettingsController {
   )
   async uploadQrCode(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: AuthUser) {
     if (!file) throw new BadRequestException('No file uploaded.');
+    if (user.role === 'STAFF' && !user.featurePermissions?.includes('settings-bank-account')) throw new ForbiddenException('Bank account information permission is required.');
     return this.settings.update({ qrCodeUrl: `/uploads/qr-codes/${file.filename}` }, user.id);
   }
 
@@ -83,6 +97,7 @@ export class SettingsController {
   )
   async uploadLogo(@UploadedFile() file: Express.Multer.File, @CurrentUser() user: AuthUser) {
     if (!file) throw new BadRequestException('No file uploaded.');
+    if (user.role === 'STAFF') throw new ForbiddenException('Only the Business Owner can change company information.');
     return this.settings.update({ logoUrl: `/uploads/logos/${file.filename}` }, user.id);
   }
 }

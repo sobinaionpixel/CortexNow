@@ -105,8 +105,12 @@ export default function SettingsPage() {
   const [qrError, setQrError] = useState<string | null>(null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [logoError, setLogoError] = useState<string | null>(null);
-  const canEditBank = getStoredUser()?.role !== "STAFF" || getStoredUser()?.featurePermissions?.includes("settings-bank-account");
-  const canEditSmtp = getStoredUser()?.role !== "STAFF" || getStoredUser()?.featurePermissions?.includes("settings-smtp");
+  // Staff see only the sections their Business Owner turned on.
+  const canSee = (feature: string) => getStoredUser()?.role !== "STAFF" || !!getStoredUser()?.featurePermissions?.includes(feature);
+  const canEditBank = canSee("settings-bank-account");
+  const canEditSmtp = canSee("settings-smtp");
+  // Staff see Company information and User access & security read-only; only the Business Owner edits them.
+  const isStaff = getStoredUser()?.role === "STAFF";
 
   useEffect(() => {
     apiFetch<AppSettings>("/settings")
@@ -229,6 +233,8 @@ export default function SettingsPage() {
 
       <div className="mt-6 grid grid-cols-1 gap-6 lg:grid-cols-2">
         <Card title="Company information">
+          {isStaff && <p className="mb-3 text-xs text-zinc-500">Only the Business Owner can change these.</p>}
+          <fieldset disabled={isStaff} className="min-w-0 disabled:opacity-60">
           <div className="grid grid-cols-1 gap-4">
             <Field label="Company name" value={settings.companyName} onChange={(v) => set("companyName", v)} />
             <Field label="Address" value={settings.companyAddress} onChange={(v) => set("companyAddress", v)} />
@@ -316,9 +322,10 @@ export default function SettingsPage() {
               </div>
             </div>
           </div>
+          </fieldset>
         </Card>
 
-        <Card title="Invoice PDF details">
+        {canSee("settings-invoice-pdf") && <Card title="Invoice PDF details">
           <div className="grid grid-cols-1 gap-4">
             <TextAreaField label="Remarks (printed on invoices)" value={settings.invoiceRemarks ?? ""} onChange={(v) => set("invoiceRemarks", v)} />
             <TextAreaField label="Terms & conditions" value={settings.invoiceTerms ?? ""} onChange={(v) => set("invoiceTerms", v)} />
@@ -326,21 +333,21 @@ export default function SettingsPage() {
             <Field label="Authorised signatory name" value={settings.authorisedSignatory ?? ""} onChange={(v) => set("authorisedSignatory", v)} />
             <Field label="Signature image URL (PNG or JPEG)" value={settings.signatureUrl ?? ""} onChange={(v) => set("signatureUrl", v)} />
           </div>
-        </Card>
+        </Card>}
 
-        <Card title="Receipt PDF details">
+        {canSee("settings-receipt-pdf") && <Card title="Receipt PDF details">
           <div className="grid grid-cols-1 gap-4">
             <TextAreaField label="Terms & conditions" value={settings.receiptTerms ?? ""} onChange={(v) => set("receiptTerms", v)} />
             <TextAreaField label="Digital document declaration" value={settings.receiptDeclaration ?? ""} onChange={(v) => set("receiptDeclaration", v)} />
           </div>
-        </Card>
+        </Card>}
 
-        <Card title="Invoice & receipt numbering">
+        {canSee("settings-numbering") && <Card title="Invoice & receipt numbering">
           <div className="grid grid-cols-2 gap-4">
             <Field label="Invoice prefix" value={settings.invoicePrefix} onChange={(v) => set("invoicePrefix", v)} />
             <Field label="Receipt prefix" value={settings.receiptPrefix} onChange={(v) => set("receiptPrefix", v)} />
           </div>
-        </Card>
+        </Card>}
 
         {canEditBank && <Card title="Bank account information">
           <div className="grid grid-cols-1 gap-4">
@@ -434,7 +441,7 @@ export default function SettingsPage() {
           </div>
         </Card>}
 
-        <Card title="Reminder schedule">
+        {canSee("settings-reminders") && <Card title="Reminder schedule">
           <div className="grid grid-cols-2 gap-4">
             <Field
               label="Days before due date"
@@ -449,9 +456,15 @@ export default function SettingsPage() {
               onChange={(v) => set("reminderDaysAfterDue", Number(v))}
             />
           </div>
-        </Card>
+          <p className="mt-3 text-xs text-zinc-500">
+            An unpaid invoice gets a reminder on exactly this day before the due date and on exactly this day after it, using
+            the Payment Reminder email template. Enter 0 to turn a reminder off.
+          </p>
+        </Card>}
 
         <Card title="User access & security">
+          {isStaff && <p className="mb-3 text-xs text-zinc-500">Only the Business Owner can change these.</p>}
+          <fieldset disabled={isStaff} className="min-w-0 disabled:opacity-60">
           <label className="flex items-center gap-2 text-sm text-zinc-700">
             <input
               type="checkbox"
@@ -460,6 +473,7 @@ export default function SettingsPage() {
             />
             Require MFA for Super Admin users
           </label>
+          </fieldset>
         </Card>
       </div>
     </div>

@@ -125,7 +125,8 @@ export class EmailLogsService {
     });
   }
 
-  async sendReminder(invoiceId: string) {
+  /** Sends a payment reminder. dedupeKey makes it once-only; by default once per invoice per day. */
+  async sendReminder(invoiceId: string, dedupeKey?: string) {
     const invoice = await this.prisma.invoice.findUnique({
       where: { id: invoiceId },
       include: { tenant: { include: { contacts: true } } },
@@ -160,12 +161,12 @@ export class EmailLogsService {
         { label: 'Invoice number', value: invoice.invoiceNumber ?? '-' },
         { label: 'Customer', value: invoice.tenant?.name ?? '-' },
         { label: 'Outstanding balance', value: `INR ${invoice.balanceDue}` },
-        { label: 'Was due on', value: invoice.dueDate?.toISOString().slice(0, 10) ?? '-' },
+        { label: 'Due date', value: invoice.dueDate?.toISOString().slice(0, 10) ?? '-' },
       ],
       amountDue: Number(invoice.balanceDue),
       tenantId: invoice.tenantId,
       invoiceId: invoice.id,
-      dedupeKey: `REMINDER-${invoice.id}-${today}`,
+      dedupeKey: dedupeKey ?? `REMINDER-${invoice.id}-${today}`,
     });
   }
 }
