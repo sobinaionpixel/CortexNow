@@ -1,10 +1,14 @@
 "use client";
-import { useState, type FormEvent } from "react";
+import { Suspense, useState, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { ApiError, resetPassword } from "@/lib/api";
 
 export default function ResetPasswordPage() {
+  return <Suspense fallback={null}><ResetPasswordForm /></Suspense>;
+}
+
+function ResetPasswordForm() {
   const router = useRouter(); const params = useSearchParams(); const token = params.get("token") ?? "";
   const [password, setPassword] = useState(""); const [confirm, setConfirm] = useState(""); const [error, setError] = useState<string | null>(null); const [done, setDone] = useState(false);
   async function submit(e: FormEvent) { e.preventDefault(); setError(null); if (password.length < 8 || password !== confirm) { setError(password.length < 8 ? "Password must be at least 8 characters." : "Passwords do not match."); return; } try { await resetPassword(token, password); setDone(true); setTimeout(() => router.replace("/login"), 800); } catch (err) { setError(err instanceof ApiError ? err.message : "Could not reset password."); } }
