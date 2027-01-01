@@ -7,6 +7,7 @@ import QRCode from 'qrcode';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService, type AppSettings } from '../settings/settings.service.js';
 import { PaymentGatewaysService } from '../payment-gateways/payment-gateways.service.js';
+import { uploadsRoot } from '../common/urls.js';
 
 type JsonObject = Record<string, unknown>;
 type PdfImage = { data: Buffer; format: 'png' | 'jpg' };
@@ -196,7 +197,7 @@ export class InvoicePdfService {
       // Extract /uploads/... from either a bare path or a full URL (handles http://localhost:.../uploads/...)
       const uploadsMatch = url.match(/\/uploads\/([\s\S]+)/);
       if (uploadsMatch) {
-        const root = resolve(process.cwd(), 'uploads');
+        const root = uploadsRoot();
         const file = resolve(join(root, uploadsMatch[1]));
         if (!file.startsWith(root + sep)) return null;
         const data = await readFile(file);

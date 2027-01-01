@@ -53,6 +53,8 @@ export class PublicCheckoutController {
     const result = await this.checkout.checkoutForm(attemptId);
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('Referrer-Policy', 'no-referrer');
+    // This page's inline script submits the signed form to the gateway (an https address).
+    res.setHeader('Content-Security-Policy', "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; form-action https:; frame-ancestors 'none'; base-uri 'none'");
     if (!result) {
       res.status(410).type('html').send(
         '<!doctype html><meta charset="utf-8"><title>Payment link no longer valid</title>' +

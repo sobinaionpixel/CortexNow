@@ -5,6 +5,7 @@ import { AuditLogService } from '../common/audit-log.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { renderEmailTemplate, type EmailTemplateDetailRow } from './email-templates.js';
 import { fillTemplate } from './template-renderer.js';
+import { frontendUrl, publicUploadUrl } from '../common/urls.js';
 
 function labelize(variable: string): string {
   return variable
@@ -119,11 +120,9 @@ export class EmailTemplateDefinitionsService {
             accountNumber: raw.bankAccountNumber?.trim() || undefined,
             ifsc: raw.bankIfsc?.trim() || undefined,
             qrCodeDataUrl: raw.qrCodeUrl?.trim()
-              ? raw.qrCodeUrl.startsWith('http')
-                ? raw.qrCodeUrl.trim()
-                : `${(process.env.BACKEND_PUBLIC_URL?.trim() || 'http://localhost:3000')}${raw.qrCodeUrl.trim()}`
+              ? publicUploadUrl(raw.qrCodeUrl)
               : undefined,
-            payNowUrl: `${process.env.FRONTEND_URL?.trim() || 'http://localhost:3001'}/pay/{{invoiceId}}`,
+            payNowUrl: `${frontendUrl()}/pay/{{invoiceId}}`,
           }
         : undefined;
     const hasPaymentDetails =
@@ -141,7 +140,7 @@ export class EmailTemplateDefinitionsService {
       companyName: raw.companyName,
       companyAddress: raw.companyAddress,
       contactEmail: raw.smtpFrom,
-      logoUrl: raw.logoUrl?.startsWith('/uploads/') ? `${process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`}${raw.logoUrl}` : raw.logoUrl,
+      logoUrl: raw.logoUrl?.startsWith('/uploads/') ? publicUploadUrl(raw.logoUrl) : raw.logoUrl,
       details,
       paymentDetails: hasPaymentDetails ? paymentDetails : undefined,
     });

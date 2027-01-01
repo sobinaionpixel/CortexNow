@@ -5,6 +5,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { ReceiptPdfService } from '../payments/receipt-pdf.service.js';
 import { PaymentGatewaysService } from '../payment-gateways/payment-gateways.service.js';
+import { publicUploadUrl } from '../common/urls.js';
 
 const PAYABLE_STATUSES = new Set(['ISSUED', 'PARTIALLY_PAID', 'OVERDUE']);
 
@@ -28,18 +29,15 @@ export class PublicInvoicesController {
         receiptItems: { include: { receipt: true }, orderBy: { createdAt: 'desc' }, take: 1 },
       },
     });
-    if (!invoice) throw new NotFoundException('Invoice not found.');
+    // Drafts have never been sent to the customer.
+    if (!invoice || invoice.status === 'DRAFT') throw new NotFoundException('Invoice not found.');
 
     const latestReceipt = invoice.receiptItems[0]?.receipt ?? null;
+    const payable = PAYABLE_STATUSES.has(invoice.status) && Number(invoice.balanceDue) > 0;
 
     const raw = await this.settings.getRaw();
     const uploadedQrUrl = raw.qrCodeUrl?.trim() || undefined;
-    const base = process.env.BACKEND_PUBLIC_URL?.trim() || 'http://localhost:3000';
-    const qrCodeUrl = uploadedQrUrl
-      ? uploadedQrUrl.startsWith('http')
-        ? uploadedQrUrl
-        : `${base}${uploadedQrUrl}`
-      : undefined;
+    const qrCodeUrl = uploadedQrUrl ? publicUploadUrl(uploadedQrUrl) : undefined;
 
     return {
       invoiceNumber: invoice.invoiceNumber,
@@ -51,7 +49,8 @@ export class PublicInvoicesController {
       dueDate: invoice.dueDate?.toISOString().slice(0, 10) ?? null,
       companyName: raw.companyName,
       companyAddress: raw.companyAddress,
-      payment: {
+      // Bank and UPI details only while there is something to pay.
+      payment: !payable ? {} : {
         upiVpa: raw.upiVpa?.trim() || undefined,
         bankName: raw.bankName?.trim() || undefined,
         bankBranch: raw.bankBranch?.trim() || undefined,
@@ -63,7 +62,7 @@ export class PublicInvoicesController {
       receipt: latestReceipt
         ? { id: latestReceipt.id, receiptNumber: latestReceipt.receiptNumber }
         : null,
-      payable: PAYABLE_STATUSES.has(invoice.status) && Number(invoice.balanceDue) > 0,
+      payable,
       // When a gateway is on, the pay page sends the customer to it instead of showing bank details.
       gateway: await this.gateways.activeSummary(),
     };

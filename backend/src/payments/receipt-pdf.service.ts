@@ -5,6 +5,7 @@ import { Document, Image, Page, Text, View, StyleSheet, renderToBuffer } from '@
 import { createElement as h, type ReactElement } from 'react';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService, type AppSettings } from '../settings/settings.service.js';
+import { uploadsRoot } from '../common/urls.js';
 
 type PdfImage = { data: Buffer; format: 'png' | 'jpg' };
 
@@ -182,7 +183,7 @@ export class ReceiptPdfService {
       // Extract /uploads/... from either a bare path or a full URL (handles http://localhost:.../uploads/...)
       const uploadsMatch = url.match(/\/uploads\/([\s\S]+)/);
       if (uploadsMatch) {
-        const root = resolve(process.cwd(), 'uploads');
+        const root = uploadsRoot();
         const file = resolve(join(root, uploadsMatch[1]));
         if (!file.startsWith(root + sep)) return null;
         const data = await readFile(file);
