@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { join } from 'node:path';
+import { frontendUrl, uploadsRoot } from './common/urls.js';
+import { securityHeaders } from './common/security-headers.js';
 import { AppModule, ObserveInstrument } from './app.module.js';
 
 async function bootstrap() {
@@ -9,8 +10,10 @@ async function bootstrap() {
     // Payment gateway webhooks are verified against the exact bytes received.
     rawBody: true,
   });
-  app.enableCors({ origin: process.env.FRONTEND_URL ?? 'http://localhost:3001' });
-  app.useStaticAssets(join(process.cwd(), 'uploads'), { prefix: '/uploads/' });
+  app.disable('x-powered-by');
+  app.use(securityHeaders);
+  app.enableCors({ origin: frontendUrl() });
+  app.useStaticAssets(uploadsRoot(), { prefix: '/uploads/' });
   await app.listen(process.env.PORT ?? 3000);
 }
 await bootstrap();

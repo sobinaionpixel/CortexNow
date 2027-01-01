@@ -41,6 +41,7 @@ export class AuthController {
 
   @Post('forgot-password')
   @Public()
+  @UseGuards(ThrottlerGuard)
   @HttpCode(204)
   async forgotPassword(@Body() body: { email?: unknown }) {
     if (typeof body?.email !== 'string') throw new BadRequestException('Enter a valid email address.');
@@ -49,6 +50,7 @@ export class AuthController {
 
   @Post('reset-password')
   @Public()
+  @UseGuards(ThrottlerGuard)
   @HttpCode(204)
   async resetPassword(@Body() body: { token?: unknown; newPassword?: unknown }) {
     if (typeof body?.token !== 'string' || typeof body?.newPassword !== 'string' || body.newPassword.length < 8) throw new BadRequestException('Invalid or too-short password reset request.');

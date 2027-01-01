@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { SettingsService } from '../settings/settings.service.js';
 import { renderEmailTemplate, type EmailTemplateDetailRow, type RenderedEmail } from './email-templates.js';
 import type { EmailType } from '@prisma/client';
+import { frontendUrl, publicUploadUrl } from '../common/urls.js';
 
 interface Attachment {
   filename: string;
@@ -70,7 +71,7 @@ export class MailService {
       companyName: raw.companyName,
       companyAddress: raw.companyAddress,
       contactEmail: raw.smtpFrom,
-      logoUrl: raw.logoUrl?.startsWith('/uploads/') ? `${process.env.PUBLIC_URL ?? `http://localhost:${process.env.PORT ?? 3000}`}${raw.logoUrl}` : raw.logoUrl,
+      logoUrl: raw.logoUrl?.startsWith('/uploads/') ? publicUploadUrl(raw.logoUrl) : raw.logoUrl,
       details: input.details,
       paymentDetails,
     });
@@ -167,7 +168,7 @@ export class MailService {
   ): Promise<import('./email-templates.js').PaymentDetails | undefined> {
     // With an online payment gateway on, Pay Now takes the customer straight to it.
     if (invoiceId && (await this.prisma.paymentGateway.count({ where: { isActive: true } })) > 0) {
-      return { payNowUrl: `${process.env.FRONTEND_URL?.trim() || 'http://localhost:3001'}/pay/${invoiceId}`, onlinePayment: true };
+      return { payNowUrl: `${frontendUrl()}/pay/${invoiceId}`, onlinePayment: true };
     }
 
     const upiVpa = raw.upiVpa?.trim() || undefined;
@@ -182,8 +183,7 @@ export class MailService {
 
     let qrCodeDataUrl: string | undefined;
     if (uploadedQrUrl) {
-      const base = process.env.BACKEND_PUBLIC_URL?.trim() || 'http://localhost:3000';
-      qrCodeDataUrl = uploadedQrUrl.startsWith('http') ? uploadedQrUrl : `${base}${uploadedQrUrl}`;
+      qrCodeDataUrl = publicUploadUrl(uploadedQrUrl);
     } else if (upiVpa) {
       const payeeName = encodeURIComponent(raw.companyName?.trim() || 'CortexNow');
       let upiLink = `upi://pay?pa=${upiVpa}&pn=${payeeName}&cu=INR`;
@@ -196,7 +196,7 @@ export class MailService {
     }
 
     const payNowUrl = invoiceId
-      ? `${process.env.FRONTEND_URL?.trim() || 'http://localhost:3001'}/pay/${invoiceId}`
+      ? `${frontendUrl()}/pay/${invoiceId}`
       : undefined;
 
     return { upiVpa, bankName, bankBranch, accountName, accountNumber, ifsc, qrCodeDataUrl, payNowUrl };

@@ -4,6 +4,7 @@ import { PasswordHasher } from '@nestjs/authentication';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { MailService } from '../emails/mail.service.js';
 import { EmailTemplateDefinitionsService } from '../emails/email-templates.service.js';
+import { frontendUrl } from '../common/urls.js';
 
 export interface AuthUser {
   id: string;
@@ -18,6 +19,7 @@ export interface AuthUser {
 
 const MAX_FAILED_LOGINS = 5;
 export const MIN_PASSWORD_LENGTH = 8;
+const RESET_EMAIL_COOLDOWN_MS = 60_000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LOCK_MINUTES = 15;
 
@@ -228,13 +230,25 @@ export class CredentialsService {
   async requestPasswordReset(email: string) {
     const user = await this.prisma.adminUser.findUnique({ where: { email } });
     if (!user || !user.isActive) return;
+    // At most one reset email a minute per account, so the form can't be used to flood an inbox.
+    const recent = await this.prisma.passwordResetToken.findFirst({
+      where: { adminUserId: user.id, usedAt: null, createdAt: { gt: new Date(Date.now() - RESET_EMAIL_COOLDOWN_MS) } },
+      select: { id: true },
+    });
+    if (recent) return;
     const raw = randomBytes(32).toString('hex');
     const tokenHash = createHash('sha256').update(raw).digest('hex');
     await this.prisma.passwordResetToken.deleteMany({ where: { adminUserId: user.id, usedAt: null } });
     await this.prisma.passwordResetToken.create({ data: { adminUserId: user.id, tokenHash, expiresAt: new Date(Date.now() + 30 * 60_000) } });
-    const url = `${process.env.FRONTEND_URL ?? 'http://localhost:3001'}/reset-password?token=${raw}`;
-    const template = await this.emailTemplates.render('ADMIN_WELCOME', { companyName: 'CortexNow', adminName: user.name, resetUrl: url });
-    await this.mail.send({ type: 'OTHER', toEmail: user.email, subject: template?.subject ?? 'Reset your CortexNow password', body: template?.body ?? `Use this link to reset your password: ${url}\n\nThis link expires in 30 minutes.` });
+    const url = `${frontendUrl()}/reset-password?token=${raw}`;
+    // A PASSWORD_RESET email template, if one is set up, else this wording (not the welcome email's).
+    const template = await this.emailTemplates.render('PASSWORD_RESET', { companyName: 'CortexNow', adminName: user.name, resetUrl: url });
+    await this.mail.send({
+      type: 'OTHER',
+      toEmail: user.email,
+      subject: template?.subject ?? 'Reset your CortexNow password',
+      body: template?.body ?? `Hello ${user.name},\n\nWe received a request to reset the password of your CortexNow account. Use this link to choose a new password:\n${url}\n\nThis link expires in 30 minutes. If you did not ask for this, you can ignore this email; your password stays the same.`,
+    });
   }
 
   async resetPassword(rawToken: string, newPassword: string) {
