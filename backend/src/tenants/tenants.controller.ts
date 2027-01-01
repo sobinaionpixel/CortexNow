@@ -54,10 +54,19 @@ export class TenantsController {
   async listClientAdmins(@Param('clientId') clientId: string) { return (await this.credentials.listClientAdmins(clientId)).filter((admin) => admin.role === 'BUSINESS_OWNER'); }
 
   @Post('platform-clients/:clientId/admins')
-  async registerClientAdmin(@Param('clientId') clientId: string, @Body() body: { name?: string; email?: string; password?: string; roleTemplateId?: string }) { if (!body.name || !body.email || !body.password) throw new Error('Name, email and password are required.'); return this.credentials.registerClientAdmin({ name: body.name, email: body.email, password: body.password, clientTenantId: clientId, roleTemplateId: body.roleTemplateId }); }
+  async registerClientAdmin(@Param('clientId') clientId: string, @Body() body: { name?: string; email?: string; password?: string; roleTemplateId?: string }) { if (!body?.name || !body?.email || !body?.password) throw new BadRequestException('Name, email and password are required.'); return this.credentials.registerClientAdmin({ name: body.name, email: body.email, password: body.password, clientTenantId: clientId, roleTemplateId: body.roleTemplateId }); }
 
   @Get('platform-clients/admins/:adminId/permissions')
-  adminPermissions(@Param('adminId') adminId: string) { return this.credentials.getAdminPermissions(adminId); }
+  async adminPermissions(@Param('adminId') adminId: string, @CurrentUser() user: AuthUser) {
+    // The Super Admin reads anyone's; a Business Owner only their own staff (the User Permissions page).
+    if (user.role !== 'SUPER_ADMIN') {
+      const target = await this.credentials.findClientAdmin(adminId);
+      if (!target || target.role !== 'STAFF' || !user.clientTenantId || target.clientTenantId !== user.clientTenantId) {
+        throw new ForbiddenException('You do not have permission to do this.');
+      }
+    }
+    return this.credentials.getAdminPermissions(adminId);
+  }
 
   @Post('platform-clients/admins/:adminId/password-reset')
   async sendTenantAdminPasswordReset(@Param('adminId') adminId: string) {
