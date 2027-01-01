@@ -1,4 +1,4 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { createHash, randomBytes } from 'node:crypto';
 import { PasswordHasher } from '@nestjs/authentication';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -17,6 +17,8 @@ export interface AuthUser {
 }
 
 const MAX_FAILED_LOGINS = 5;
+export const MIN_PASSWORD_LENGTH = 8;
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LOCK_MINUTES = 15;
 
 // Core billing, invoicing and mailing capabilities are product fundamentals.
@@ -114,12 +116,22 @@ export class CredentialsService {
   }
 
   async registerClientAdmin(input: { email: string; name: string; password?: string; clientTenantId: string; roleTemplateId?: string; role?: 'BUSINESS_OWNER' | 'STAFF' }) {
-    const email = input.email.trim().toLowerCase();
+    const email = String(input.email ?? '').trim().toLowerCase();
+    const name = String(input.name ?? '').trim();
+    if (!name || name.length > 150) throw new BadRequestException('Enter a name (up to 150 characters).');
+    if (!EMAIL_PATTERN.test(email) || email.length > 191) throw new BadRequestException('Enter a valid email address.');
+    if (input.password !== undefined && (typeof input.password !== 'string' || input.password.length < MIN_PASSWORD_LENGTH)) {
+      throw new BadRequestException(`The password must be at least ${MIN_PASSWORD_LENGTH} characters.`);
+    }
+    if (!(await this.prisma.clientTenant.findUnique({ where: { id: input.clientTenantId }, select: { id: true } }))) {
+      throw new NotFoundException('Client not found.');
+    }
     const exists = await this.prisma.adminUser.findUnique({ where: { email } });
     if (exists) throw new ConflictException('An account with this email already exists.');
     const initialPassword = input.password ?? randomBytes(32).toString('hex');
     const created = await this.prisma.adminUser.create({ data: { email, name: input.name.trim(), passwordHash: await this.passwordHasher.hash(initialPassword), role: input.role ?? 'BUSINESS_OWNER', clientTenant: { connect: { id: input.clientTenantId } }, ...(input.roleTemplateId && /^[0-9a-f-]{36}$/i.test(input.roleTemplateId) ? { roleTemplate: { connect: { id: input.roleTemplateId } } } : {}) } });
-    return created;
+    // Never send the password hash or MFA secret back.
+    return { id: created.id, name: created.name, email: created.email, role: created.role, clientTenantId: created.clientTenantId, roleTemplateId: created.roleTemplateId, isActive: created.isActive, createdAt: created.createdAt };
   }
 
   async listClientAdmins(clientTenantId: string) {

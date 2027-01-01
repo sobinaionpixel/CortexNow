@@ -34,8 +34,20 @@ export class SettingsController {
   constructor(private readonly settings: SettingsService) {}
 
   @Get()
-  get() {
-    return this.settings.get();
+  async get(@CurrentUser() user: AuthUser) {
+    const all = await this.settings.get();
+    if (user.role !== 'STAFF') return all;
+    // Staff get the company details and number prefixes (read on the invoice and
+    // receipt pages too) and only the Settings sections they were given.
+    const granted = new Set(user.featurePermissions ?? []);
+    const hidden = new Set(
+      Object.entries(STAFF_SECTION_FIELDS)
+        .filter(([feature]) => !granted.has('route-settings') || !granted.has(feature))
+        .flatMap(([, fields]) => fields as string[]),
+    );
+    for (const always of ['invoicePrefix', 'receiptPrefix']) hidden.delete(always);
+    if (hidden.has('smtpHost')) hidden.add('smtpPassSet');
+    return Object.fromEntries(Object.entries(all).filter(([key]) => !hidden.has(key)));
   }
 
   @Patch()
