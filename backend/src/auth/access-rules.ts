@@ -27,6 +27,7 @@ const RULES: [method: string, path: RegExp, rule: Rule][] = [
   ['*', /^\/$/, { anySignedIn: true }],
   ['*', /^\/auth\/(login|session|forgot-password|reset-password)$/, { anySignedIn: true }],
   ['*', /^\/public\//, { anySignedIn: true }],
+  ['GET', /^\/health$/, { anySignedIn: true }],
   // The customer payment portal; the controller itself checks the account is a CUSTOMER.
   ['GET', /^\/customer-portal(\/|$)/, { anySignedIn: true }],
 

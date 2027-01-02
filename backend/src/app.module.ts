@@ -4,6 +4,7 @@ import { createObserveModule } from '@nestjs/observe';
 import { AuthenticationModule } from '@nestjs/authentication';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
+import { HealthController } from './health/health.controller.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { CommonModule } from './common/common.module.js';
 import { AuthModule } from './auth/auth.module.js';
@@ -74,7 +75,7 @@ function jwtSecret(): string {
     PaymentGatewaysModule,
     CustomerPortalModule,
   ],
-  controllers: [AppController],
+  controllers: [AppController, HealthController],
   providers: [AppService],
 })
 export class AppModule {}
