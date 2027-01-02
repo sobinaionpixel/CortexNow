@@ -10,7 +10,7 @@ import {
   CreditCard,
 } from "lucide-react";
 import type { ReactNode } from "react";
-import { getStoredUser, getToken } from "@/lib/api";
+import { clearSession, getStoredUser, getToken } from "@/lib/api";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
 
@@ -300,6 +300,15 @@ export default function PayNowPage({
       headers: token ? { Authorization: `Bearer ${token}` } : {},
     })
       .then(async (res) => {
+        if (res.status === 401) {
+          // The stored token is stale (expired/invalid) even though it's still in
+          // localStorage. The login page itself only checks "is there a token", so
+          // without clearing it first it would just bounce straight back here,
+          // looping between /login and this page.
+          clearSession();
+          router.replace(`/login?returnTo=${encodeURIComponent(`/pay/${invoiceId}`)}`);
+          throw new Error("Please log in again.");
+        }
         if (!res.ok)
           throw new Error(
             res.status === 404
