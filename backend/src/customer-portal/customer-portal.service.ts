@@ -32,6 +32,20 @@ export class CustomerPortalService {
         totalAmount: true,
         balanceDue: true,
         dueDate: true,
+        taxableAmount: true,
+        cgstAmount: true,
+        sgstAmount: true,
+        igstAmount: true,
+        items: {
+          orderBy: { sortOrder: 'asc' },
+          select: { description: true, quantity: true, unitPrice: true, amount: true },
+        },
+        payments: {
+          where: { status: 'APPROVED' },
+          orderBy: { submittedAt: 'desc' },
+          take: 1,
+          select: { transactionRef: true },
+        },
       },
     });
 
@@ -43,6 +57,14 @@ export class CustomerPortalService {
       totalAmount: Number(inv.totalAmount),
       balanceDue: Number(inv.balanceDue),
       dueDate: inv.dueDate,
+      taxableAmount: Number(inv.taxableAmount),
+      taxAmount: Number(inv.cgstAmount) + Number(inv.sgstAmount) + Number(inv.igstAmount),
+      items: inv.items.map((item) => ({
+        description: item.description,
+        quantity: Number(item.quantity),
+        amount: Number(item.amount),
+      })),
+      reference: inv.payments[0]?.transactionRef ?? null,
     }));
   }
 }
