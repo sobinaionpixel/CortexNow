@@ -23,6 +23,16 @@ const RESET_EMAIL_COOLDOWN_MS = 60_000;
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const LOCK_MINUTES = 15;
 
+const PASSWORD_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+function generateReadablePassword(length = 12): string {
+  const bytes = randomBytes(length);
+  let password = '';
+  for (let i = 0; i < length; i++) {
+    password += PASSWORD_CHARS[bytes[i] % PASSWORD_CHARS.length];
+  }
+  return password;
+}
+
 // Core billing, invoicing and mailing capabilities are product fundamentals.
 // Developer Admin only controls optional integrations and application settings.
 const ALWAYS_ON_PAGES = new Set([
@@ -104,6 +114,8 @@ export class CredentialsService {
 
   private async toAuthUser(user: { id: string; email: string; name: string; role: string; tenantId?: string | null; clientTenantId?: string | null }): Promise<AuthUser> {
     if (user.role === 'SUPER_ADMIN') return { id: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenantId ?? null, clientTenantId: user.clientTenantId ?? null };
+    // A customer account only ever reaches its own payment portal: no admin pages or features.
+    if (user.role === 'CUSTOMER') return { id: user.id, email: user.email, name: user.name, role: user.role, tenantId: user.tenantId ?? null, clientTenantId: null, pagePermissions: [], featurePermissions: [] };
     const [pages, features] = await Promise.all([
       this.prisma.adminPagePermission.findMany({ where: { adminUserId: user.id, canView: true }, select: { page: { select: { key: true } } } }),
       this.prisma.adminFeaturePermission.findMany({ where: { adminUserId: user.id, enabled: true }, select: { feature: { select: { key: true } } } }),
@@ -254,6 +266,51 @@ export class CredentialsService {
       toEmail: user.email,
       subject: template?.subject ?? 'Reset your CortexNow password',
       body: template?.body ?? `Hello ${user.name},\n\nWe received a request to reset the password of your CortexNow account. Use this link to choose a new password:\n${url}\n\nThis link expires in 30 minutes. If you did not ask for this, you can ignore this email; your password stays the same.`,
+    });
+  }
+
+  /**
+   * Finds or creates the CUSTOMER login for a tenant's primary contact, generates a fresh
+   * password for it, and emails both the email and password to sign in to the payment
+   * portal. Manual, from the All Customers page.
+   */
+  async sendCustomerWelcomeEmail(tenantId: string, contactName: string, contactEmail: string) {
+    const email = contactEmail.trim().toLowerCase();
+    let user = await this.prisma.adminUser.findUnique({ where: { email } });
+    if (user && user.role !== 'CUSTOMER') {
+      throw new BadRequestException('This email already has a different CortexNow account.');
+    }
+
+    const password = generateReadablePassword();
+    const passwordHash = await this.passwordHasher.hash(password);
+    if (!user) {
+      user = await this.prisma.adminUser.create({
+        data: { email, name: contactName, passwordHash, role: 'CUSTOMER', tenantId },
+      });
+    } else {
+      // Same email is already a CUSTOMER login for another tenant (e.g. one contact across
+      // several of the business's own customer records): keep that login, just link this
+      // tenant to it too, so one login can see invoices from every linked tenant.
+      user = await this.prisma.adminUser.update({
+        where: { id: user.id },
+        data: { name: contactName, passwordHash, isActive: true, failedLoginCount: 0, lockedUntil: null },
+      });
+    }
+
+    await this.prisma.customerTenantAccess.upsert({
+      where: { adminUserId_tenantId: { adminUserId: user.id, tenantId } },
+      create: { adminUserId: user.id, tenantId },
+      update: {},
+    });
+
+    const loginUrl = `${frontendUrl()}/login`;
+    const template = await this.emailTemplates.render('CUSTOMER_WELCOME', { companyName: 'CortexNow', customerName: contactName, loginUrl, email: user.email, password });
+    await this.mail.send({
+      type: 'OTHER',
+      toEmail: user.email,
+      subject: template?.subject ?? 'Welcome to CortexNow',
+      body: template?.body ?? `Hello ${contactName},\n\nUse the login details below to view and pay your invoices online:\n\nLogin link: ${loginUrl}\nEmail: ${user.email}\nPassword: ${password}`,
+      tenantId,
     });
   }
 

@@ -28,6 +28,8 @@ const RULES: [method: string, path: RegExp, rule: Rule][] = [
   ['*', /^\/auth\/(login|session|forgot-password|reset-password)$/, { anySignedIn: true }],
   ['*', /^\/public\//, { anySignedIn: true }],
   ['GET', /^\/health$/, { anySignedIn: true }],
+  // The customer payment portal; the controller itself checks the account is a CUSTOMER.
+  ['GET', /^\/customer-portal(\/|$)/, { anySignedIn: true }],
 
   // Developer Admin: platform clients, their admins and features, role templates.
   ['GET', /^\/schools\/platform-clients\/admins\/:adminId\/permissions$/, { page: 'settings', roles: ['BUSINESS_OWNER'] }], // the User Permissions page; the controller checks it is the owner's own staff

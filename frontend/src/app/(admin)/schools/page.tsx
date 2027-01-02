@@ -6,8 +6,9 @@ import { useRouter } from "next/navigation";
 import { apiFetch, ApiError, getStoredUser } from "@/lib/api";
 import { Card } from "@/components/ui/Card";
 import { StatusBadge } from "@/components/ui/StatusBadge";
-import { FileSpreadsheet, Search, X } from "lucide-react";
+import { CheckCircle2, FileSpreadsheet, Mail, Search, X } from "lucide-react";
 import { DataTable, DataTablePagination, useDataTableFilter } from "@/components/ui/DataTable";
+import { toast } from "@/components/ui/Toast";
 import writeXlsxFile, { type Row } from "write-excel-file/browser";
 
 interface SchoolListItem {
@@ -23,6 +24,7 @@ interface SchoolListItem {
   hasProduct: boolean;
   hasService: boolean;
   outstandingBalance: number;
+  portalAccessSent: boolean;
   createdAt: string;
 }
 
@@ -80,6 +82,36 @@ function formatCurrency(amount: number) {
     currency: "INR",
     maximumFractionDigits: 0,
   }).format(amount);
+}
+
+function WelcomeEmailButton({ id, hasContact, initiallySent }: { id: string; hasContact: boolean; initiallySent: boolean }) {
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(initiallySent);
+
+  async function send() {
+    setSending(true);
+    try {
+      await apiFetch(`/schools/${id}/welcome-email`, { method: "POST" });
+      toast.success(sent ? "Welcome email resent." : "Welcome email sent.");
+      setSent(true);
+    } catch (err) {
+      toast.error(err instanceof ApiError ? err.message : "Could not send the welcome email.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={send}
+      disabled={sending || !hasContact}
+      title={!hasContact ? "No primary contact to email" : sent ? "Welcome email sent — click to resend" : "Send welcome email"}
+      className={`inline-flex h-7 w-7 items-center justify-center rounded-full hover:bg-zinc-100 disabled:cursor-not-allowed disabled:opacity-40 ${sent ? "text-emerald-600 hover:text-emerald-700" : "text-zinc-400 hover:text-zinc-700"}`}
+    >
+      {sent ? <CheckCircle2 className="h-4 w-4" /> : <Mail className="h-4 w-4" />}
+    </button>
+  );
 }
 
 function StatTile({ label, value, active, onClick }: { label: string; value: number; active?: boolean; onClick?: () => void }) {
@@ -355,6 +387,13 @@ export default function SchoolsPage() {
                     minWidth: 95,
                     cellClassName: "whitespace-nowrap",
                     ...sortProps("outstanding"),
+                  },
+                  {
+                    label: "Portal Access",
+                    render: (r) => <WelcomeEmailButton id={r.id} hasContact={Boolean(r.primaryContact)} initiallySent={r.portalAccessSent} />,
+                    align: "center",
+                    minWidth: 40,
+                    cellClassName: "whitespace-nowrap",
                   },
                 ]}
               />

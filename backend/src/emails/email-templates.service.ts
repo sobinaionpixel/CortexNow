@@ -40,8 +40,28 @@ export class EmailTemplateDefinitionsService {
     });
   }
 
+  private async ensureCustomerWelcomeTemplate() {
+    const data = {
+      code: 'CUSTOMER_WELCOME' as const,
+      type: 'OTHER' as const,
+      name: 'Customer welcome',
+      description: 'Welcome email with payment-portal login credentials, sent manually from the All Customers page.',
+      subject: 'Welcome to {{companyName}}',
+      body: 'Hello {{customerName}},\n\nThank you for becoming a customer of {{companyName}}. Use the login details below to view and pay your invoices online:\n\nLogin link: {{loginUrl}}\nEmail: {{email}}\nPassword: {{password}}\n\nFor your security, please sign in and change this password as soon as possible.',
+      variables: ['companyName', 'customerName', 'loginUrl', 'email', 'password'],
+      isActive: true,
+    };
+    const existing = await this.prisma.emailTemplate.findUnique({ where: { code: 'CUSTOMER_WELCOME' } });
+    // One-time upgrade for a template created before login credentials were emailed directly.
+    if (existing && !(existing.variables as string[]).includes('password')) {
+      return this.prisma.emailTemplate.update({ where: { code: 'CUSTOMER_WELCOME' }, data: { body: data.body, variables: data.variables, description: data.description } });
+    }
+    return this.prisma.emailTemplate.upsert({ where: { code: 'CUSTOMER_WELCOME' }, create: data, update: {} });
+  }
+
   async list() {
     await this.ensureAdminWelcomeTemplate();
+    await this.ensureCustomerWelcomeTemplate();
     return this.prisma.emailTemplate.findMany({ orderBy: { code: 'asc' } });
   }
 
@@ -54,6 +74,7 @@ export class EmailTemplateDefinitionsService {
   /** Renders the active template for `code` with real variables, or returns null if none exists / it's inactive. */
   async render(code: string, variables: Record<string, string>) {
     if (code === 'ADMIN_WELCOME') await this.ensureAdminWelcomeTemplate();
+    if (code === 'CUSTOMER_WELCOME') await this.ensureCustomerWelcomeTemplate();
     const template = await this.prisma.emailTemplate.findUnique({ where: { code } });
     if (!template || !template.isActive) return null;
     return {

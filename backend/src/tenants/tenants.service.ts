@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import type { TenantStatus } from '@prisma/client';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { AuditLogService } from '../common/audit-log.service.js';
+import { CredentialsService } from '../auth/credentials.service.js';
 
 interface ContactInput {
   name: string;
@@ -43,7 +44,22 @@ export class TenantsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly auditLog: AuditLogService,
+    private readonly credentials: CredentialsService,
   ) {}
+
+  /** Sends the "Customer welcome" email (with a payment-portal password setup link) to a customer's primary contact. Manual, from the All Customers page's mail icon. */
+  async sendWelcomeEmail(id: string) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      include: { contacts: { where: { isPrimary: true, isActive: true }, take: 1 } },
+    });
+    if (!tenant) throw new NotFoundException('Customer not found.');
+    const contact = tenant.contacts[0];
+    if (!contact) throw new BadRequestException('This customer has no primary contact to email.');
+
+    await this.credentials.sendCustomerWelcomeEmail(tenant.id, contact.name, contact.email);
+    return { message: 'Welcome email sent.' };
+  }
 
   async listFeatures(tenantId: string) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id: tenantId } });
@@ -96,6 +112,7 @@ export class TenantsService {
         },
         invoices: { where: { status: { not: 'CANCELLED' } }, select: { balanceDue: true } },
         customerCategory: true,
+        customerUsers: { select: { id: true }, take: 1 },
       },
     });
 
@@ -144,6 +161,7 @@ export class TenantsService {
         hasProduct: [...assignedGroups].some((group) => String(group).toUpperCase() === 'PRODUCT'),
         hasService: [...assignedGroups].some((group) => String(group).toUpperCase() === 'SERVICE'),
         outstandingBalance: tenant.invoices.reduce((sum, inv) => sum + Number(inv.balanceDue), 0),
+        portalAccessSent: tenant.customerUsers.length > 0,
         createdAt: tenant.createdAt,
       };
     });

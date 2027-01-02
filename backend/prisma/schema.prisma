@@ -17,6 +17,7 @@ enum AdminRole {
   SUPER_ADMIN
   BUSINESS_OWNER
   STAFF
+  CUSTOMER
 }
 
 enum TenantStatus {
@@ -256,8 +257,25 @@ model AdminUser {
   creditEntries        AccountCreditEntry[]
   receiptsIssued       Receipt[]
   auditLogs            AuditLog[]
+  customerTenantLinks  CustomerTenantAccess[]
 
   @@map("admin_users")
+}
+
+// A CUSTOMER-role AdminUser can be the portal login for more than one Tenant
+// (the same contact email is shared across several of a business's customer records).
+model CustomerTenantAccess {
+  id          String    @id @default(uuid()) @db.Char(36)
+  adminUserId String    @map("admin_user_id") @db.Char(36)
+  tenantId    String    @map("tenant_id") @db.Char(36)
+  createdAt   DateTime  @default(now()) @map("created_at") @db.DateTime(3)
+
+  adminUser AdminUser @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  tenant    Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([adminUserId, tenantId])
+  @@index([tenantId])
+  @@map("customer_tenant_access")
 }
 
 model AdminSession {
@@ -379,6 +397,7 @@ model Tenant {
   emailLogs       EmailLog[]
   auditLogs       AuditLog[]
   engagements     ProductEngagement[]
+  customerUsers   CustomerTenantAccess[]
 
   @@index([billingAccountId])
   @@index([status])

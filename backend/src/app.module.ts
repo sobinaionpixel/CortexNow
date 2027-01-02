@@ -22,6 +22,7 @@ import { ReportsModule } from './reports/reports.module.js';
 import { EngagementsModule } from './engagements/engagements.module.js';
 import { SubscriptionPlansModule } from './subscription-plans/subscription-plans.module.js';
 import { PaymentGatewaysModule } from './payment-gateways/payment-gateways.module.js';
+import { CustomerPortalModule } from './customer-portal/customer-portal.module.js';
 
 export const { ObserveModule, ObserveInstrument } = createObserveModule();
 
@@ -72,6 +73,7 @@ function jwtSecret(): string {
     EngagementsModule,
     SubscriptionPlansModule,
     PaymentGatewaysModule,
+    CustomerPortalModule,
   ],
   controllers: [AppController, HealthController],
   providers: [AppService],
