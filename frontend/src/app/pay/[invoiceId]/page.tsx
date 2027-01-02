@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import {
   CircleAlert,
   CircleCheck,
@@ -9,8 +10,21 @@ import {
   CreditCard,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { getStoredUser, getToken } from "@/lib/api";
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3000";
+
+/** The receipt PDF route now requires the customer's login, so a plain <a href> (no
+ * Authorization header) would 401; fetch it with the token instead and open the blob. */
+async function openReceiptPdf(invoiceId: string) {
+  const token = getToken();
+  const res = await fetch(`${API_URL}/public/invoices/${invoiceId}/receipt-pdf`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) return;
+  const blob = await res.blob();
+  window.open(URL.createObjectURL(blob), "_blank", "noopener,noreferrer");
+}
 
 interface PayNowData {
   invoiceNumber: string | null;
@@ -143,12 +157,12 @@ function PaymentResult({
   outcome,
   invoiceNumber,
   balanceDue,
-  receiptUrl,
+  invoiceId,
 }: {
   outcome: CheckoutOutcome;
   invoiceNumber: string | null;
   balanceDue: number;
-  receiptUrl: string;
+  invoiceId: string;
 }) {
   if (outcome.status === "PAID") {
     return (
@@ -171,14 +185,13 @@ function PaymentResult({
             ? `Balance still due: ${rupees(balanceDue)}`
             : "This invoice is now fully paid."}
         </p>
-        <a
-          href={receiptUrl}
-          target="_blank"
-          rel="noopener noreferrer"
+        <button
+          type="button"
+          onClick={() => openReceiptPdf(invoiceId)}
           className="mt-5 inline-block rounded-lg bg-emerald-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-700"
         >
           View Receipt
-        </a>
+        </button>
       </div>
     );
   }
@@ -245,6 +258,8 @@ export default function PayNowPage({
   params: Promise<{ invoiceId: string }>;
 }) {
   const { invoiceId } = use(params);
+  const router = useRouter();
+  const [authChecked, setAuthChecked] = useState(false);
   const [data, setData] = useState<PayNowData | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
@@ -267,15 +282,31 @@ export default function PayNowPage({
     | undefined
   >(undefined);
 
+  // Requires a signed-in customer account; anyone else is sent to log in and back.
   useEffect(() => {
+    const user = getStoredUser();
+    if (!getToken() || !user || user.role !== "CUSTOMER") {
+      router.replace(`/login?returnTo=${encodeURIComponent(`/pay/${invoiceId}`)}`);
+      return;
+    }
+    setAuthChecked(true);
+  }, [invoiceId, router]);
+
+  useEffect(() => {
+    if (!authChecked) return;
     let cancelled = false;
-    fetch(`${API_URL}/public/invoices/${invoiceId}`)
+    const token = getToken();
+    fetch(`${API_URL}/public/invoices/${invoiceId}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    })
       .then(async (res) => {
         if (!res.ok)
           throw new Error(
             res.status === 404
               ? "Invoice not found."
-              : "Could not load invoice.",
+              : res.status === 403
+                ? "This invoice does not belong to your account."
+                : "Could not load invoice.",
           );
         return res.json();
       })
@@ -294,7 +325,7 @@ export default function PayNowPage({
     return () => {
       cancelled = true;
     };
-  }, [invoiceId, reload]);
+  }, [invoiceId, reload, authChecked]);
 
   /** Sends the customer to the gateway; `amount` is a part payment, omitted for the whole balance. */
   async function startCheckout(amount?: number) {
@@ -470,7 +501,7 @@ export default function PayNowPage({
               outcome={outcome}
               invoiceNumber={data.invoiceNumber}
               balanceDue={data.balanceDue}
-              receiptUrl={`${API_URL}/public/invoices/${invoiceId}/receipt-pdf`}
+              invoiceId={invoiceId}
             />
           )}
 
@@ -564,14 +595,13 @@ export default function PayNowPage({
                   this invoice.
                 </p>
               </div>
-              <a
-                href={`${API_URL}/public/invoices/${invoiceId}/receipt-pdf`}
-                target="_blank"
-                rel="noopener noreferrer"
+              <button
+                type="button"
+                onClick={() => openReceiptPdf(invoiceId)}
                 className="shrink-0 rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-700 transition-colors"
               >
                 View Receipt
-              </a>
+              </button>
             </div>
           )}
 

@@ -85,6 +85,11 @@ export class TenantsController {
     return this.tenants.list();
   }
 
+  @Post(':id/welcome-email')
+  sendWelcomeEmail(@Param('id') id: string) {
+    return this.tenants.sendWelcomeEmail(id);
+  }
+
   @Get('platform-clients')
   listClientTenants() { return this.tenants.listClientTenants(); }
 

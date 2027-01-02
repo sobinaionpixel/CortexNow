@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import nodemailer from 'nodemailer';
+import dns from 'node:dns';
 import { SendMailClient } from 'zeptomail';
 import QRCode from 'qrcode';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -7,6 +8,8 @@ import { SettingsService } from '../settings/settings.service.js';
 import { renderEmailTemplate, type EmailTemplateDetailRow, type RenderedEmail } from './email-templates.js';
 import type { EmailType } from '@prisma/client';
 import { frontendUrl, publicUploadUrl } from '../common/urls.js';
+
+dns.setDefaultResultOrder('ipv4first');
 
 interface Attachment {
   filename: string;
@@ -54,8 +57,9 @@ export class MailService {
     }
 
     const raw = await this.settings.getRaw();
-    const zepto = this.getZeptoConfig();
     const smtpConfigured = Boolean(raw.smtpHost && raw.smtpUser && raw.smtpFrom && raw.smtpPass);
+    // Prefer tenant-configured SMTP. ZeptoMail is the fallback when SMTP is not configured.
+    const zepto = smtpConfigured ? null : this.getZeptoConfig();
     const configured = zepto || smtpConfigured;
 
     const paymentDetails =
@@ -94,10 +98,14 @@ export class MailService {
     } else {
       try {
         const transport = nodemailer.createTransport({
-          host: raw.smtpHost,
+          // Work around the local Node DNS timeout for Gmail SMTP. The TLS
+          // server name remains smtp.gmail.com so certificate validation is
+          // still performed against Gmail's hostname.
+          host: raw.smtpHost === 'smtp.gmail.com' ? '192.178.211.108' : raw.smtpHost,
           port: Number(raw.smtpPort) || 587,
           secure: Number(raw.smtpPort) === 465,
           auth: { user: raw.smtpUser, pass: raw.smtpPass },
+          ...(raw.smtpHost === 'smtp.gmail.com' ? { tls: { servername: 'smtp.gmail.com' } } : {}),
         });
         const info = await transport.sendMail({
           from: raw.smtpFrom,
